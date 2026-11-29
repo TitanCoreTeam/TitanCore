@@ -25,6 +25,9 @@ import { RacingDownloader } from '../utils/RacingDownloader';
 // 当前可安装的小游戏白名单（与大厅卡片、zip 包一一对应）
 export const MINI_GAME_IDS = ['starcat', 'badab', 'cyberguitar'] as const;
 type MiniGameId = typeof MINI_GAME_IDS[number];
+// includes 在 readonly tuple 上不会窄化传入的 string，统一走 type guard。
+const isMiniGameId = (id: unknown): id is MiniGameId =>
+  typeof id === 'string' && (MINI_GAME_IDS as readonly string[]).includes(id);
 
 interface MiniGameMeta {
   id: MiniGameId;
@@ -151,13 +154,13 @@ export function registerMiniGameAssetService() {
 
       if (!res.ok) return { success: false, error: `HTTP ${res.status}` };
 
-      const json = await res.json() as { code?: number; msg?: string; data?: { data?: string } | string };
+      const json = await res.json() as { code?: number; msg?: string; data?: any[] | { data?: any[] } | string };
       if (json.code !== 200) return { success: false, error: json.msg || 'ERR_SERVER_REJECTED' };
 
       // v1.2 起服务端返回明文 JSON（vote.php 同款生产验证惯例），不再走未验证的加密管道
-      const list = Array.isArray(json.data) ? json.data : (json.data?.data || []);
+      const list = Array.isArray(json.data) ? json.data : ((json.data as { data?: any[] } | undefined)?.data || []);
       // 只透告白名单内的小游戏
-      const filtered = list.filter((g: any) => MINI_GAME_IDS.includes(g?.id));
+      const filtered = list.filter((g: any) => isMiniGameId(g?.id));
       return { success: true, data: filtered };
     } catch (e: any) {
       return { success: false, error: e.message || 'ERR_NETWORK_ERROR' };
@@ -166,7 +169,7 @@ export function registerMiniGameAssetService() {
 
   ipcMain.handle('minigame:install', async (_e, gameId: string, downloadUrl: string | string[]) => {
     try {
-      if (!MINI_GAME_IDS.includes(gameId)) {
+      if (!isMiniGameId(gameId)) {
         return { success: false, error: 'ERR_INVALID_GAME_ID' };
       }
       if (!downloadUrl || (Array.isArray(downloadUrl) && downloadUrl.length === 0)) {
@@ -180,7 +183,7 @@ export function registerMiniGameAssetService() {
   });
 
   ipcMain.handle('minigame:uninstall', async (_e, gameId: string) => {
-    if (!MINI_GAME_IDS.includes(gameId)) {
+    if (!isMiniGameId(gameId)) {
       return { success: false, error: 'ERR_INVALID_GAME_ID' };
     }
     const gameDir = path.join(GAMES_ROOT, gameId);
@@ -200,7 +203,7 @@ export function registerMiniGameAssetService() {
   });
 
   ipcMain.handle('minigame:installed', async (_e, gameId: string) => {
-    if (!MINI_GAME_IDS.includes(gameId)) return false;
+    if (!isMiniGameId(gameId)) return false;
     return !!readLocalMeta(gameId);
   });
 }

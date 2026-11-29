@@ -266,9 +266,10 @@ export class SyncManager {
                             hasMore = false;
                         }
 
-                        if (payloadData.length > 0) {
-                            lastSyncId = payloadData[payloadData.length - 1].id;
-                        }
+                        // 末条记录可能无 id（服务端脏数据）：保留上次游标，避免写回 undefined
+                        // 导致下次请求 X-Titan-Last-Id: undefined 而退化为全量同步。
+                        const lastValid = payloadData[payloadData.length - 1];
+                        if (lastValid?.id) lastSyncId = lastValid.id;
                     } else {
                         hasMore = false;
                     }

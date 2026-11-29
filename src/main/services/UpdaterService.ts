@@ -179,6 +179,9 @@ export class UpdaterService {
         return { success: false, msg: 'ERR_EXTRACTED_PAYLOAD_EMPTY' }
       }
 
+      // 立即失效就绪状态：更新器已接管后续流程，重复点击"执行更新"不得再次覆盖安装目录。
+      this.updateState = { ready: false, error: null }
+
       // 拉起外部更新器并解耦运行
       spawn(updaterExe, [
         '--pid', String(process.pid),

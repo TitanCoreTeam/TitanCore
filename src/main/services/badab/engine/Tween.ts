@@ -23,7 +23,7 @@ export const Easings = {
 }
 
 interface TweenItem {
-  target: Record<string, number>
+  target: object
   props: Record<string, number>
   from: Record<string, number>
   duration: number
@@ -36,7 +36,7 @@ export class TweenManager {
   private items: TweenItem[] = []
 
   to(
-    target: Record<string, number>,
+    target: object,
     props: Record<string, number>,
     duration: number,
     ease: EaseFn = Easings.easeOutCubic,
@@ -49,7 +49,8 @@ export class TweenManager {
       return
     }
     const from: Record<string, number> = {}
-    for (const k in props) from[k] = target[k]
+    const numericTarget = target as Record<string, number>
+    for (const k in props) from[k] = numericTarget[k]
     this.items.push({ target, props, from, duration: Math.max(0.01, duration), elapsed: 0, ease, onComplete })
   }
 
@@ -71,7 +72,8 @@ export class TweenManager {
       const e = it.ease(t)
       for (const k in it.props) {
         const from = it.from[k] ?? 0
-        it.target[k] = from + (it.props[k] - from) * e
+        const targetNumbers = it.target as Record<string, number>
+        targetNumbers[k] = from + (it.props[k] - from) * e
       }
       if (t >= 1) {
         this.items.splice(i, 1)
@@ -86,7 +88,7 @@ export class TweenManager {
 
   /** R50: 按目标精确清除在飞补间。拖拽接管视图前必调——否则旧补间会把视图逐帧写回入队时的旧绝对坐标，
    *  视图被钉在原地形成"尸体卡"（状态已走、视图不归 relink 管，重启才清）。 */
-  killByTarget(target: Record<string, number>): void {
+  killByTarget(target: object): void {
     for (let i = this.items.length - 1; i >= 0; i--) {
       if (this.items[i].target === target) this.items.splice(i, 1)
     }
