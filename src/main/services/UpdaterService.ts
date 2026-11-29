@@ -225,7 +225,20 @@ export class UpdaterService {
         label: 'CLIENT_UPDATE'
       })
 
-      // 3. 统一解压服务
+      // 3. 下载产物基线校验：服务端目前不下发 sha256，至少用 7z CRC 挡住截断/损坏包。
+      //    sha256 仍由 RacingDownloader 在"服务端下发时"校验；main_size 语义未确认，只告警不阻断。
+      const expectedSize = Number(updateInfo.main_size)
+      if (Number.isFinite(expectedSize) && expectedSize > 0) {
+        const actualSize = fs.statSync(titancoreZipPath).size
+        if (actualSize !== expectedSize) {
+          console.warn(`[UpdaterService] 更新包体积与服务端声明不一致: expected ${expectedSize}, got ${actualSize}`)
+        }
+      }
+      if (!(await ArchiveService.test(titancoreZipPath))) {
+        throw new Error('ERR_UPDATE_ARCHIVE_CORRUPTED')
+      }
+
+      // 4. 统一解压服务
       await ArchiveService.extract(titancoreZipPath, extractDir)
 
       // 防变砖校验：解压目录必须存在且有实体文件释放

@@ -98,15 +98,23 @@ async function doInstall(appid: number, meta: any) {
   }
 
   const appDir = path.join(GAMES_ROOT, String(appid));
-  const gameDir = path.join(appDir, 'game');
   const tempDir = path.join(Db.getDataRoot(), 'TitanTemp', `game_${appid}`);
+  // 暂存区：先下载+校验+解压到独立目录，全部成功后才原子替换 appDir。
+  // 旧实现下载前就 rmSync(appDir)，一旦下载/解压失败即丢失已装游戏（无回滚）。
+  const stageDir = path.join(GAMES_ROOT, `__stage_${appid}`);
+  const backupDir = path.join(GAMES_ROOT, `__backup_${appid}`);
+  const stagedGameDir = path.join(stageDir, 'game');
 
-  if (fs.existsSync(appDir)) fs.rmSync(appDir, { recursive: true, force: true });
+  // 只清理本次安装遗留的临时区，绝不碰 appDir
+  for (const p of [tempDir, stageDir, backupDir]) {
+    if (fs.existsSync(p)) fs.rmSync(p, { recursive: true, force: true });
+  }
   ensureDir(tempDir);
-  ensureDir(gameDir);
+  ensureDir(stagedGameDir);
 
   // fix42(A5): gid hoisted so the catch path can kill the aria2 orphan task
   let gid: string | null = null;
+  let swapped = false;
   try {
     // 1. 交给 aria2c 下载
     broadcast('tcgame:install-progress', { appid, status: 'downloading' });
@@ -129,15 +137,26 @@ async function doInstall(appid: number, meta: any) {
     // R55v2: 与 addUri title 同一约定(appid.zip), 两端都从元数据派生, 不扫描目录
     const zipPath = path.join(tempDir, `${appid}.zip`);
 
-    broadcast('tcgame:install-progress', { appid, status: 'extracting' });
-    await ArchiveService.extract(zipPath, gameDir);
-
-    // 5. 下载封面
-    if (meta.cover_url) {
-      await downloadCover(appid, meta.cover_url, path.join(appDir, 'cover.webp'));
+    // 下载产物完整性校验：与更新器/云存档一致，7z CRC 挡住截断损坏包
+    if (!fs.existsSync(zipPath) || fs.statSync(zipPath).size === 0) {
+      throw new Error('ERR_GAME_ARCHIVE_EMPTY');
+    }
+    if (!(await ArchiveService.test(zipPath))) {
+      throw new Error('ERR_GAME_ARCHIVE_CORRUPTED');
     }
 
-    // 6. 写本地元数据
+    broadcast('tcgame:install-progress', { appid, status: 'extracting' });
+    await ArchiveService.extract(zipPath, stagedGameDir);
+    if (!fs.existsSync(stagedGameDir) || fs.readdirSync(stagedGameDir).length === 0) {
+      throw new Error('ERR_EXTRACTED_PAYLOAD_EMPTY');
+    }
+
+    // 5. 下载封面（写暂存区）
+    if (meta.cover_url) {
+      await downloadCover(appid, meta.cover_url, path.join(stageDir, 'cover.webp'));
+    }
+
+    // 6. 写本地元数据（暂存区）
     const localMeta = {
       appid,
       title: meta.title,
@@ -145,9 +164,23 @@ async function doInstall(appid: number, meta: any) {
       exeName: meta.exe_name,
       installedAt: new Date().toISOString()
     };
-    fs.writeFileSync(path.join(appDir, 'meta.json'), JSON.stringify(localMeta, null, 2));
+    fs.writeFileSync(path.join(stageDir, 'meta.json'), JSON.stringify(localMeta, null, 2));
 
-    // 7. 更新 library.json
+    // 7. 全部就绪后才原子替换：旧目录先改名备份，暂存区扶正，最后删备份。
+    //    任一步失败均可回滚；下载/校验/解压阶段 appDir 始终完好。
+    if (fs.existsSync(appDir)) {
+      fs.renameSync(appDir, backupDir);
+    }
+    try {
+      fs.renameSync(stageDir, appDir);
+      swapped = true;
+    } catch (swapErr) {
+      if (fs.existsSync(backupDir)) fs.renameSync(backupDir, appDir);
+      throw swapErr;
+    }
+    if (fs.existsSync(backupDir)) fs.rmSync(backupDir, { recursive: true, force: true });
+
+    // 8. 更新 library.json
     const lib = getLibrary();
     lib[String(appid)] = localMeta;
     saveLibrary(lib);
@@ -157,12 +190,18 @@ async function doInstall(appid: number, meta: any) {
     // fix42(A5): on timeout the aria2 task outlives the rejection and keeps
     // downloading into tempDir; kill it BEFORE finally wipes that dir.
     if (gid) await DownloadService.removeTask(gid).catch(() => {});
+    // 替换失败但旧目录还在备份里：回滚，保证已装游戏不丢
+    if (!swapped && fs.existsSync(backupDir) && !fs.existsSync(appDir)) {
+      try { fs.renameSync(backupDir, appDir); } catch {}
+    }
     // 失败广播统一由外层 ipcMain.handle catch 处理，此处只抛异常
     throw err;
   } finally {
     installingSet.delete(numAppId);
-    if (fs.existsSync(tempDir)) {
-      fs.rmSync(tempDir, { recursive: true, force: true });
+    for (const p of [tempDir, stageDir]) {
+      if (fs.existsSync(p)) {
+        try { fs.rmSync(p, { recursive: true, force: true }); } catch {}
+      }
     }
   }
 }

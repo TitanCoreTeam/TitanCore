@@ -1392,6 +1392,11 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
       if (!fs.existsSync(zipPath) || fs.statSync(zipPath).size === 0) {
         throw new Error('ERR_EMPTY_SAVE_ARCHIVE')
       }
+      // 恢复前校验归档完整性：同类存档工具（Ludusavi / game-save-manager）均把此作为硬门禁，
+      // 防止截断或损坏的下载包经 7z 部分解压后覆盖本地存档（.bak61 只在抛错时回滚）。
+      if (!(await ArchiveService.test(zipPath))) {
+        throw new Error('ERR_CLOUD_ARCHIVE_CORRUPTED')
+      }
 
       const steamPath = await this.resolveSteamPath()
       const targetDir = this.getSaveRoot(steamPath, targetAccountId, appId)
@@ -1482,6 +1487,10 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
     if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true })
 
     try {
+      // 手工选包同样先验完整性，避免用户选到截断文件后部分解压覆盖存档
+      if (!(await ArchiveService.test(zipPath))) {
+        throw new Error('ERR_LOCAL_ARCHIVE_CORRUPTED')
+      }
       await ArchiveService.extract(zipPath, tmpDir)
 
       // 兼容用户手工压缩时多包了一层 <appId> 目录的情况
