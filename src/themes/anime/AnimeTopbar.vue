@@ -78,25 +78,31 @@
       <div class="w-[1px] h-4 mx-1 bg-[#f5cde0]"></div>
 
       <!-- 窗口控制三色果冻糖豆 -->
-      <div class="flex items-center gap-2 pl-0.5" data-win-control>
+      <div class="flex items-center gap-0.5 pl-0.5" data-win-control>
         <button 
           type="button"
           @click="winControl.min()" 
-          class="w-3.5 h-3.5 rounded-full bg-[#7ee7b8] border border-white/80 hover:brightness-105 transition-all duration-200 active:scale-75 hover:scale-110 shadow-[0_2px_6px_rgba(16,185,129,0.25),inset_0_1px_1px_#ffffff] cursor-pointer"
+          class="group w-5 h-5 rounded-full flex items-center justify-center cursor-pointer"
           :title="t('app.minimize')"
-        ></button>
+        >
+          <span class="w-3.5 h-3.5 rounded-full bg-[#7ee7b8] border border-white/80 transition-transform duration-200 group-hover:scale-110 group-hover:brightness-105 group-active:scale-75 shadow-[0_2px_6px_rgba(16,185,129,0.25),inset_0_1px_1px_#ffffff] pointer-events-none"></span>
+        </button>
         <button 
           type="button"
           @click="winControl.max()" 
-          class="w-3.5 h-3.5 rounded-full bg-[#fcd36d] border border-white/80 hover:brightness-105 transition-all duration-200 active:scale-75 hover:scale-110 shadow-[0_2px_6px_rgba(245,158,11,0.25),inset_0_1px_1px_#ffffff] cursor-pointer"
+          class="group w-5 h-5 rounded-full flex items-center justify-center cursor-pointer"
           :title="t('app.maximize')"
-        ></button>
+        >
+          <span class="w-3.5 h-3.5 rounded-full bg-[#fcd36d] border border-white/80 transition-transform duration-200 group-hover:scale-110 group-hover:brightness-105 group-active:scale-75 shadow-[0_2px_6px_rgba(245,158,11,0.25),inset_0_1px_1px_#ffffff] pointer-events-none"></span>
+        </button>
         <button 
           type="button"
           @click="winControl.close()" 
-          class="w-3.5 h-3.5 rounded-full bg-[#ff8fab] border border-white/80 hover:brightness-105 transition-all duration-200 active:scale-75 hover:scale-110 shadow-[0_2px_6px_rgba(244,63,94,0.28),inset_0_1px_1px_#ffffff] cursor-pointer"
+          class="group w-5 h-5 rounded-full flex items-center justify-center cursor-pointer"
           :title="t('app.close')"
-        ></button>
+        >
+          <span class="w-3.5 h-3.5 rounded-full bg-[#ff8fab] border border-white/80 transition-transform duration-200 group-hover:scale-110 group-hover:brightness-105 group-active:scale-75 shadow-[0_2px_6px_rgba(244,63,94,0.28),inset_0_1px_1px_#ffffff] pointer-events-none"></span>
+        </button>
       </div>
 
     </div>

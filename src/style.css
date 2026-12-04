@@ -312,6 +312,14 @@ body > .bg-\[\#020205\] .font-mono {
   cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cg transform='translate(-1.8 -2.2) rotate(-22 16 18) scale(0.94)'%3E%3Cellipse cx='16' cy='20.8' rx='8.6' ry='6.2' fill='%23FFE4EF' stroke='%23B84A7A' stroke-width='1.55'/%3E%3Cellipse cx='16' cy='21.0' rx='4.8' ry='3.1' fill='%23EC4899'/%3E%3Cellipse cx='16' cy='19.0' rx='2.6' ry='1.6' fill='%23EC4899'/%3E%3Cellipse cx='10.2' cy='16.2' rx='2.6' ry='2.3' transform='rotate(-18 10.2 16.2)' fill='%23FFF0F6' stroke='%23B84A7A' stroke-width='1.45'/%3E%3Cellipse cx='14.0' cy='13.8' rx='2.7' ry='2.4' transform='rotate(-6 14.0 13.8)' fill='%23FFF0F6' stroke='%23B84A7A' stroke-width='1.45'/%3E%3Cellipse cx='18.4' cy='14.0' rx='2.7' ry='2.4' transform='rotate(8 18.4 14.0)' fill='%23FFF0F6' stroke='%23B84A7A' stroke-width='1.45'/%3E%3Cellipse cx='21.9' cy='16.5' rx='2.6' ry='2.3' transform='rotate(20 21.9 16.5)' fill='%23FFE4EF' stroke='%23B84A7A' stroke-width='1.45'/%3E%3Cpath d='M11.6 17.8 Q16 16.2 20.4 17.8' fill='none' stroke='%23B84A7A' stroke-width='1.25' stroke-linecap='round'/%3E%3C/g%3E%3C/svg%3E") 7 5, pointer !important;
 }
 
+/* 顶栏系统窗口控制键（最小化/最大化/关闭）强制使用原生指针，避免无边框窗口在最小化瞬间切换图片指针引发闪烁 */
+:is(.paper-cursor-active, .sakura-cursor-active) [data-win-control],
+:is(.paper-cursor-active, .sakura-cursor-active) [data-win-control] button,
+:is(.paper-cursor-active.paper-cursor-down, .sakura-cursor-active.sakura-cursor-down) [data-win-control],
+:is(.paper-cursor-active.paper-cursor-down, .sakura-cursor-active.sakura-cursor-down) [data-win-control] button {
+  cursor: pointer !important;
+}
+
 @font-face { font-family: 'Titan'; src: url('./assets/fonts/Titan.woff2'); font-display: swap; }
 @font-face { font-family: 'Code'; src: url('./assets/fonts/Code.woff2'); font-display: swap; }
 @font-face { font-family: 'Ether'; src: url('./assets/fonts/Ether.woff2'); font-display: swap; }
@@ -530,6 +538,33 @@ html.performance-mode .swal2-popup,
 @keyframes vip-scan {
   0% { left: -40%; }
   100% { left: 100%; }
+}
+
+/* LV2 永久赞助指挥官徽章 — 零开销 GPU 扫光质感，自动响应 performance-mode */
+.tc-lv2-badge {
+  position: relative;
+  overflow: hidden;
+}
+.tc-lv2-badge::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(105deg, transparent 20%, rgba(255, 255, 255, 0.28) 50%, transparent 80%);
+  transform: translateX(-160%);
+  animation: lv2-sheen 4.8s ease-in-out infinite;
+  pointer-events: none;
+}
+[data-theme='paper'] .tc-lv2-badge::after {
+  background: linear-gradient(105deg, transparent 20%, rgba(255, 248, 224, 0.55) 50%, transparent 80%);
+}
+@keyframes lv2-sheen {
+  0%, 55% { transform: translateX(-160%); }
+  100% { transform: translateX(320%); }
+}
+html.performance-mode .tc-lv2-badge::after {
+  animation: none !important;
+  display: none;
 }
 
 /* ==========================================

@@ -12,7 +12,7 @@ export const useSearchStore = defineStore('search', () => {
   const hasSearched = ref(false)
   const searchResults = ref<any[]>([])
   const currentError = ref<SearchErrorType>('NONE')
-  const radarRules = ref<{ red: string[]; yellow: string[] }>({ red: [], yellow: [] })
+  const radarRules = ref<{ red: string[]; online: string[]; yellow: string[] }>({ red: [], online: [], yellow: [] })
   const lastKeyword = ref('')
   const autoOpenItem = ref<any>(null)
 
@@ -32,8 +32,9 @@ export const useSearchStore = defineStore('search', () => {
       }
       if (rules && typeof rules === 'object') {
         const redArr = Array.isArray(rules.red) ? rules.red.map((x: any) => String(x).trim()).filter(Boolean) : []
+        const onlineArr = Array.isArray(rules.online) ? rules.online.map((x: any) => String(x).trim()).filter(Boolean) : []
         const yellowArr = Array.isArray(rules.yellow) ? rules.yellow.map((x: any) => String(x).trim()).filter(Boolean) : []
-        radarRules.value = { red: redArr, yellow: yellowArr }
+        radarRules.value = { red: redArr, online: onlineArr, yellow: yellowArr }
       }
     } catch (e) {
       console.error('[SearchStore] 无法加载雷达规则:', e)
@@ -148,21 +149,23 @@ export const useSearchStore = defineStore('search', () => {
     }
   }
 
-  const checkRadarStatus = (appIdOrId: string | number): 'red' | 'yellow' | 'safe' => {
+  const checkRadarStatus = (appIdOrId: string | number): 'red' | 'online' | 'yellow' | 'safe' => {
     if (!appIdOrId) return 'safe'
     const rawClean = String(appIdOrId).replace(/^(steam_gate_|titan_protocol_|game_|patch_)/, '').trim()
     const m = rawClean.match(/(\d{3,10})/)
     const cleanId = m ? m[1] : rawClean
 
-    if (radarRules.value.red.length === 0 && radarRules.value.yellow.length === 0) {
+    if (radarRules.value.red.length === 0 && radarRules.value.online.length === 0 && radarRules.value.yellow.length === 0) {
       initRadar().catch(() => {})
     }
 
     const redList = radarRules.value.red.map(String)
+    const onlineList = radarRules.value.online.map(String)
     const yellowList = radarRules.value.yellow.map(String)
     const fallbackYellow = ['33230', '801800', '3483510', '1912410', '1774580', '4570720', '953580', '2161700', '2842040', '1971870', '287700', '2751000', '271590', '3240220', '4356430', '4855450']
 
     if (redList.includes(cleanId)) return 'red'
+    if (onlineList.includes(cleanId)) return 'online'
     if (yellowList.includes(cleanId) || fallbackYellow.includes(cleanId)) return 'yellow'
     return 'safe'
   }

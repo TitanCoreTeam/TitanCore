@@ -93,28 +93,40 @@
       <div class="w-px h-4 mx-1" style="background: rgba(90, 78, 56, 0.14);"></div>
 
       <!-- 柔和木质蜡笔三色窗口点 -->
-      <div class="flex items-center gap-2 pl-0.5" data-win-control>
+      <div class="flex items-center gap-0.5 pl-0.5" data-win-control>
         <button
           type="button"
           @click="winControl.min()"
-          class="w-3.5 h-3.5 rounded-full hover:opacity-80 transition-all duration-150 active:scale-75 hover:scale-110 cursor-pointer"
-          style="background: #7CA571; border: 1px solid rgba(90, 78, 56, 0.18);"
+          class="group w-5 h-5 rounded-full flex items-center justify-center cursor-pointer"
           :title="t('app.minimize')"
-        ></button>
+        >
+          <span
+            class="w-3.5 h-3.5 rounded-full transition-transform duration-150 group-hover:scale-110 group-hover:opacity-80 group-active:scale-75 pointer-events-none"
+            style="background: #7CA571; border: 1px solid rgba(90, 78, 56, 0.18);"
+          ></span>
+        </button>
         <button
           type="button"
           @click="winControl.max()"
-          class="w-3.5 h-3.5 rounded-full hover:opacity-80 transition-all duration-150 active:scale-75 hover:scale-110 cursor-pointer"
-          style="background: #E2BF74; border: 1px solid rgba(90, 78, 56, 0.18);"
+          class="group w-5 h-5 rounded-full flex items-center justify-center cursor-pointer"
           :title="t('app.maximize')"
-        ></button>
+        >
+          <span
+            class="w-3.5 h-3.5 rounded-full transition-transform duration-150 group-hover:scale-110 group-hover:opacity-80 group-active:scale-75 pointer-events-none"
+            style="background: #E2BF74; border: 1px solid rgba(90, 78, 56, 0.18);"
+          ></span>
+        </button>
         <button
           type="button"
           @click="winControl.close()"
-          class="w-3.5 h-3.5 rounded-full hover:opacity-80 transition-all duration-150 active:scale-75 hover:scale-110 cursor-pointer"
-          style="background: #D47763; border: 1px solid rgba(90, 78, 56, 0.18);"
+          class="group w-5 h-5 rounded-full flex items-center justify-center cursor-pointer"
           :title="t('app.close')"
-        ></button>
+        >
+          <span
+            class="w-3.5 h-3.5 rounded-full transition-transform duration-150 group-hover:scale-110 group-hover:opacity-80 group-active:scale-75 pointer-events-none"
+            style="background: #D47763; border: 1px solid rgba(90, 78, 56, 0.18);"
+          ></span>
+        </button>
       </div>
     </div>
   </header>

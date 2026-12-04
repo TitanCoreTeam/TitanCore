@@ -81,6 +81,10 @@ Logger.info('Main', 'TitanCore 启动序列开始，环境: isDev =', isDev, 'us
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
 // 开启 GPU 光栅化支持，分担界面矢量与动效渲染压力
 app.commandLine.appendSwitch('enable-gpu-rasterization')
+// 禁用 Chromium DirectComposition 硬件叠加层，规避 Win11 + 显卡驱动 MPO 冲突导致的最小化闪黑（仍保持 GPU 硬件加速）
+if (process.platform === 'win32') {
+  app.commandLine.appendSwitch('disable-direct-composition')
+}
 
 // ===== 单实例锁与唤醒原有窗口 =====
 const gotTheLock = app.requestSingleInstanceLock()
@@ -213,7 +217,7 @@ function setupAppProtocolAndNetwork() {
         if (id) {
           const cleanId = id.replace(/^steam_gate_/, '')
           const ts = Math.floor(Date.now() / 1000)
-          const secret = process.env.TITAN_CLIENT_SECRET || 'TITAN_COMMUNITY_CLIENT_SECRET'
+          const secret = process.env.TITAN_CLIENT_SECRET || ''
           const sign = crypto.createHmac('sha256', secret).update(`${cleanId}:${ts}`).digest('hex')
           details.requestHeaders['X-Titan-Timestamp'] = String(ts)
           details.requestHeaders['X-Titan-Sign'] = sign
@@ -400,7 +404,7 @@ function registerGlobalIPC() {
 
   ipcMain.handle('sys:redeem-cores', async (_event, score: number, amount: number, gameId?: string) => {
     const config = Db.get<any>('app_seed_config')
-    const serverUrl = config?.serverUrl || Db.get<any>('app_settings')?.serverUrl || process.env.TITAN_NODE_1 || ''
+    const serverUrl = config?.serverUrl || Db.get<any>('app_settings')?.serverUrl || ''
     return await GatewayService.redeemCores(score, amount, serverUrl, gameId || 'default')
   })
 
@@ -413,7 +417,7 @@ function registerGlobalIPC() {
 
   ipcMain.handle('badab:claim-victory', async (_event, route: 'justice' | 'corruption', durationSeconds: number, starYear: number) => {
     const config = Db.get<any>('app_seed_config')
-    const serverUrl = config?.serverUrl || Db.get<any>('app_settings')?.serverUrl || process.env.TITAN_NODE_1 || ''
+    const serverUrl = config?.serverUrl || Db.get<any>('app_settings')?.serverUrl || ''
     const res = await GatewayService.claimBadabVictory(route, durationSeconds, starYear, serverUrl)
     if (res?.success && (res.data?.status === 'SUCCESS' || res.data?.status === 'ALREADY_CLAIMED')) {
       await syncProfile().catch(() => {})
@@ -464,7 +468,7 @@ async function createWindow(isFirstLaunch: boolean) {
     // 使用纯粹的 frame: false 无边框模式，避免与 titleBarStyle: 'hidden' 叠加引发 Win11 最小化闪烁
     show: false,
     icon: appIcon,
-    backgroundColor: '#000000',
+    backgroundColor: '#04060b',
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,

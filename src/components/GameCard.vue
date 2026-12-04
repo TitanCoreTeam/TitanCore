@@ -1,6 +1,6 @@
 <template>
   <div 
-    class="group relative w-full aspect-[2/3] transition-all duration-300 ease-out z-0 select-none hover:-translate-y-2 will-change-transform"
+    class="group relative w-full aspect-[2/3] z-0 hover:z-20 select-none"
     :class="currentTheme === 'paper' || currentTheme === 'anime' ? 'rounded-2xl' : 'rounded-theme'"
     @click="emit('action')"
     @contextmenu.prevent="emit('contextmenu', { id, x: $event.clientX, y: $event.clientY, title, type, installed: isInstalled, path: '' })"
@@ -8,7 +8,7 @@
     tabindex="0"
   >
     <div 
-      class="relative h-full w-full overflow-hidden z-10 flex flex-col transition-all duration-500"
+      class="relative h-full w-full overflow-hidden z-10 flex flex-col transition-[transform,box-shadow,border-color] duration-300 ease-out group-hover:-translate-y-2"
       :class="currentTheme === 'paper'
         ? 'rounded-2xl bg-[#fffdf7] border border-[#5a4e38]/15 shadow-[0_8px_24px_-10px_rgba(62,54,38,0.12)] group-hover:shadow-[0_12px_28px_-10px_rgba(62,54,38,0.18)] group-hover:border-[#8c764c]/35'
         : currentTheme === 'anime' 

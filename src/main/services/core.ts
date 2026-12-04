@@ -34,6 +34,7 @@ import { DiagnosticExportService } from './DiagnosticExportService'
 import { ShareGateService } from './ShareGateService'
 import { DepotHealerService } from './DepotHealerService'
 import { AchievementSyncService } from './AchievementSyncService'
+import { TitanGuardService } from './TitanGuardService'
 import { WinNative } from '../utils/winNative'
 
 // 进程保活：杜绝 dev 调试时因微小未捕获异步异常导致闪退
@@ -45,11 +46,12 @@ process.on('unhandledRejection', (reason) => {
 })
 // ===================== 日志落盘结束 =====================
 
-const TITAN_SALT = process.env.TITAN_SALT || 'TITAN_COMMUNITY_DEFAULT_SALT'
+const TITAN_SALT = process.env.TITAN_SALT || ''
 const DEFAULT_NODES: Record<string, string> = {
   node1: process.env.TITAN_NODE_1 || '',
   node2: process.env.TITAN_NODE_2 || '',
-  node3: process.env.TITAN_NODE_3 || ''
+  node3: process.env.TITAN_NODE_3 || '',
+  node4: process.env.TITAN_NODE_4 || ''
 }
 
 let activeNodeUrls: Record<string, string> | null = null
@@ -70,7 +72,7 @@ export const getNodeUrl = (nodeId: string) => decodeKey((activeNodeUrls?.[nodeId
 
 export const setNodeUrls = (urls: Record<string, string>) => {
   activeNodeUrls = { ...urls }
-  Db.set('titan_nodes', { selectedNode: Db.get<any>('titan_nodes')?.selectedNode || 'node1', nodes: activeNodeUrls })
+  Db.set('titan_nodes', { selectedNode: Db.get<any>('titan_nodes')?.selectedNode || 'auto', nodes: activeNodeUrls })
 }
 
 const pushStatus = (status: any) => safeSend('auth:status', status)
@@ -96,11 +98,11 @@ async function refreshCopywriting(sUrl: string): Promise<void> {
   } catch { /* 静默兜底 */ }
 }
 
-async function doConnect(nodeId: string) {
+async function doConnect(nodeId: string, timeoutMs = 8000) {
   const url = getNodeUrl(nodeId)
   if (!url) return { success: false }
   try {
-    const res = await titanFetch(`${url}?t=${Date.now()}`)
+    const res = await titanFetch(`${url}?t=${Date.now()}`, { timeout: timeoutMs })
     if (!res.ok) return { success: false }
     const seed = await res.json()
     if (!seed || typeof seed !== 'object') return { success: false }
@@ -133,10 +135,9 @@ export const autoConnect = async () => {
   console.log('[NET:AutoConnect] 启动自动连接, 读取本地保存节点状态:', JSON.stringify(saved))
   activeNodeUrls = saved?.nodes || null
 
-  // 0. one-time legacy normalize: 借助 titan_nodes_v2_migrated 闸门确保只执行一次存量清洗，
-  //    老用户残留 node1 归一为 auto；后续用户在设置页显式选取的 node1 永久保留不受洗盘影响
-  const isMigrated = Db.get<boolean>('titan_nodes_v2_migrated')
-  if (!isMigrated) {
+  // 0. one-time legacy normalize & node-order migration
+  const isMigratedV2 = Db.get<boolean>('titan_nodes_v2_migrated')
+  if (!isMigratedV2) {
     if (saved && saved.selectedNode === 'node1') {
       const normalized = { selectedNode: 'auto', nodes: saved.nodes || {} }
       Db.set('titan_nodes', normalized)
@@ -144,11 +145,21 @@ export const autoConnect = async () => {
     }
     Db.set('titan_nodes_v2_migrated', true)
   }
+  const isMigratedV3 = Db.get<boolean>('titan_nodes_v3_migrated')
+  if (!isMigratedV3) {
+    // 清除旧版缓存的 nodes 映射，确保老客户端升级后立刻按新 4 节点顺序探测
+    activeNodeUrls = null
+    if (saved) {
+      saved.nodes = {}
+      Db.set('titan_nodes', { selectedNode: saved.selectedNode || 'auto', nodes: {} })
+    }
+    Db.set('titan_nodes_v3_migrated', true)
+  }
 
-  // 1. explicit manual pin (any concrete node id), single-node direct connect
+  // 1. explicit manual pin (any concrete node id), single-node quick probe before racing all nodes
   const manualNode = saved?.selectedNode
   if (manualNode && manualNode !== 'auto') {
-    const res = await doConnect(manualNode)
+    const res = await doConnect(manualNode, 3500)
     if (res.success) {
       pushStatus({ isConnected: true, selectedNode: manualNode, actualNode: manualNode, error: null, seed: res.seed })
       await autoLogin()
@@ -156,8 +167,8 @@ export const autoConnect = async () => {
     }
   }
 
-  // 2. staggered ladder: node1 @0ms, node2 @350ms, node3 @700ms
-  const candidateNodes = ['node1', 'node2', 'node3']
+  // 2. staggered ladder: node1 @0ms, node2 @350ms, node3 @700ms, node4 @1050ms
+  const candidateNodes = ['node1', 'node2', 'node3', 'node4']
   const abortController = new AbortController()
   const { signal } = abortController
 
@@ -349,6 +360,7 @@ const issueTicket = async (data: any, identifier: string, expire: number): Promi
   const freshTicket = Db.getEncrypted<any>('auth_ticket')
   if (freshTicket?.token && serverUrl) {
     HeartbeatService.start(freshTicket.token, serverUrl)
+    CloudSaveService.reconcileTcCloudProfile().catch(() => {})
   }
 
   setTimeout(() => {
@@ -416,6 +428,7 @@ export async function autoLogin() {
     const freshTicket = Db.getEncrypted<any>('auth_ticket')
     if (freshTicket?.token && serverUrl) {
       HeartbeatService.start(freshTicket.token, serverUrl)
+      CloudSaveService.reconcileTcCloudProfile().catch(() => {})
     }
     setTimeout(() => {
       safeSend('app:trigger-update-check', {})
@@ -453,7 +466,7 @@ async function handleRedeem(card: string, contact: string): Promise<{ success: b
 async function forgotApi(body: object): Promise<any> {
   if (!serverUrl) return { ok: false, msg: 'ERR_OFFLINE_MODE' }
   try {
-    const res = await titanFetch(`${serverUrl}/titan/reset_api.php`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Titan-Token': 'titan666' }, body: JSON.stringify(body) })
+    const res = await titanFetch(`${serverUrl}/titan/reset_api.php`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Titan-Token': process.env.TITAN_ADMIN_TOKEN || '' }, body: JSON.stringify(body) })
     return await res.json()
   } catch (e) {
     return { ok: false, msg: 'ERR_NETWORK_ERROR' }
@@ -760,6 +773,7 @@ export function initCore(mainWindow: BrowserWindow, isFirstLaunch = false) {
     HeartbeatService.stop()
     Db.setEncrypted('auth_ticket', null)
     Db.set('user_profile', null)
+    CloudSaveService.clearSessionSyncState()
     SecurityService.initializeNetworkSecurity('')
     safeSend('auth:logout-success', { mode: 'hard' })
     return { success: true }
@@ -917,6 +931,40 @@ export function initCore(mainWindow: BrowserWindow, isFirstLaunch = false) {
     }
   })
 
+  const tcdbMetaCache = new Map<string, { cn_support: number; review_pct: number } | null>()
+  ipcMain.removeHandler('sys:get-tcdb-meta')
+  ipcMain.handle('sys:get-tcdb-meta', async (_e, appId: string) => {
+    const cleanId = String(appId || '').replace(/^(?:steam_gate_|titan_protocol_)/, '').trim()
+    if (!/^\d+$/.test(cleanId)) return { success: false, meta: null }
+    if (tcdbMetaCache.has(cleanId)) {
+      return { success: true, meta: tcdbMetaCache.get(cleanId) ?? null }
+    }
+
+    const sUrl = Db.get<any>('app_seed_config')?.serverUrl || serverUrl
+    const token = Db.getEncrypted<any>('auth_ticket')?.token || ''
+    if (!sUrl || !token) return { success: false, meta: null }
+
+    try {
+      const res = await titanFetch(`${sUrl}/titan/titan_gateway.php`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Titan-Token': token },
+        body: JSON.stringify({ action: 'tcdb_meta', app_id: cleanId })
+      })
+      if (!res.ok) return { success: false, meta: null }
+      const json = await res.json()
+      const hexPayload = typeof json.data === 'object' ? json.data?.data : json.data
+      let decrypted = SecurityService.decryptNetworkPayload<any>(hexPayload)
+      if (typeof decrypted === 'string') {
+        try { decrypted = JSON.parse(decrypted) } catch {}
+      }
+      const meta = decrypted?.meta || decrypted?.data?.meta || null
+      tcdbMetaCache.set(cleanId, meta)
+      return { success: true, meta }
+    } catch {
+      return { success: false, meta: null }
+    }
+  })
+
   ipcMain.removeHandler('titan:deploy-game')
   ipcMain.handle('titan:deploy-game', async (_e, appId: string) => {
     const detectRes = await SteamDetector.detect()
@@ -957,6 +1005,7 @@ export function initCore(mainWindow: BrowserWindow, isFirstLaunch = false) {
     let effectiveFastMode = (engineConfig.version || 0) > 0
     let effectiveToolUrl = engineConfig.tool_url
     let effectiveToolMirrors = engineConfig.mirrors || []
+    let effectiveToolSha256 = engineConfig.tool_sha256 || ''
     let effectiveTargetDlls = engineConfig.target_dlls || []
     let expectedEngineVersion = engineConfig.version || 0
 
@@ -968,6 +1017,7 @@ export function initCore(mainWindow: BrowserWindow, isFirstLaunch = false) {
         expectedEngineVersion = updateCheck.version || expectedEngineVersion
         if (updateCheck.remoteConfig.tool_url) effectiveToolUrl = updateCheck.remoteConfig.tool_url
         if (updateCheck.remoteConfig.mirrors?.length) effectiveToolMirrors = updateCheck.remoteConfig.mirrors
+        if (updateCheck.remoteConfig.tool_sha256) effectiveToolSha256 = updateCheck.remoteConfig.tool_sha256
         if (updateCheck.remoteConfig.target_dlls?.length) effectiveTargetDlls = updateCheck.remoteConfig.target_dlls
       }
     } catch (e: any) {
@@ -978,6 +1028,7 @@ export function initCore(mainWindow: BrowserWindow, isFirstLaunch = false) {
       app_id: realSteamAppId,
       tool_url: effectiveToolUrl,
       tool_mirrors: effectiveToolMirrors,
+      tool_sha256: effectiveToolSha256 || undefined,
       manifest_url: secureLinkRes.mirrors[0]?.url || secureLinkRes.mirrors[0],
       manifest_mirrors: secureLinkRes.mirrors.map((m: any) => m.url || m).filter(Boolean),
       target_dlls: effectiveTargetDlls,
@@ -1063,15 +1114,35 @@ export function initCore(mainWindow: BrowserWindow, isFirstLaunch = false) {
     if (!/^\d+$/.test(cleanAppId)) return { success: false, msg: 'ERR_INVALID_APPID' }
 
     try {
-      if (options?.onlineFix) {
-        if (ModeSwitchService.getMode() === 'pure' && !WinNative.isProcessRunning('steam.exe')) {
-          return { success: false, msg: 'ERR_PURE_STEAM_NOT_RUNNING' }
+      const det = await SteamDetector.detect().catch(() => null)
+      const steamPath = det?.path || ''
+      const mode = ModeSwitchService.getMode()
+
+      // 纯净模式防漏守护：Steam 未运行时全自动拉起纯净注入版 Steam，经典模式无需防漏
+      if (mode === 'pure' && !WinNative.isProcessRunning('steam.exe')) {
+        const steamRes = await SteamLaunchService.launchSteam()
+        if (!steamRes.success) {
+          return { success: false, msg: steamRes.error || 'ERR_PURE_STEAM_LAUNCH_FAILED' }
         }
-        const extraArgs = ['-onlinefix']
+        // 等待刚拉起的 Steam 完成基础 IPC 与协议就绪
+        await new Promise((r) => setTimeout(r, 1500))
+      }
+
+      // 本地守护启动联动：跟随活根读取 appid.lua 并按目录自动识别引擎挂载护航
+      const guardRes = await TitanGuardService.armInjector(cleanAppId, steamPath)
+
+      const extraArgs: string[] = []
+      if (options?.onlineFix) {
+        extraArgs.push('-onlinefix')
         if (options.realAppId) extraArgs.push('-realappid')
+      }
+      if (guardRes.engine === 'electron' && guardRes.proxyPort) {
+        extraArgs.push(`--proxy-server=http://127.0.0.1:${guardRes.proxyPort}`, '--ignore-certificate-errors')
+      }
+
+      if (extraArgs.length > 0) {
         const launchUri = `steam://run/${cleanAppId}//${encodeURIComponent(extraArgs.join(' '))}/`
-        const det = await SteamDetector.detect().catch(() => null)
-        const steamExe = det?.path ? path.join(det.path, 'steam.exe') : ''
+        const steamExe = steamPath ? path.join(steamPath, 'steam.exe') : ''
         if (steamExe && fs.existsSync(steamExe)) {
           const cleanEnv = { ...process.env, CR_STATE_DIR: ModeSwitchService.ostDir }
           const spawned = await new Promise<boolean>((resolve) => {
@@ -1132,7 +1203,7 @@ export function initCore(mainWindow: BrowserWindow, isFirstLaunch = false) {
     else filtered.push(tomlItem)
 
     const hasAutoFixable = filtered.some(r => !r.ok && r.name === 'DIAG_TOML_ALIGN')
-    const hasOtherFail = filtered.some(r => !r.ok && r.name !== 'DIAG_ADVICE' && r.name !== 'DIAG_TOML_ALIGN')
+    const hasOtherFail = filtered.some(r => !r.ok && !r.warning && r.name !== 'DIAG_ADVICE' && r.name !== 'DIAG_TOML_ALIGN')
     const adviceIndex = filtered.findIndex(r => r.name === 'DIAG_ADVICE')
 
     if (adviceIndex >= 0) {

@@ -1,7 +1,7 @@
 <!-- 文件名: src/themes/paper/PaperGameCard.vue -->
 <template>
   <div
-    class="paper-card-root group relative w-full cursor-pointer select-none z-0"
+    class="paper-card-root group relative w-full cursor-pointer select-none z-0 hover:z-20"
     @click="emit('action')"
     @contextmenu.prevent="emit('contextmenu', { id, x: $event.clientX, y: $event.clientY, title, type, installed: isInstalled, path: '' })"
     role="button"

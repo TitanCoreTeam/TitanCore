@@ -9,7 +9,7 @@ import { Db } from '../db';
 export class CoverPackService {
     private static coversDir: string;
     private static readonly COVER_EXTS = ['.webp', '.jpg', '.png'];
-    private static readonly COVER_SECRET = process.env.TITAN_CLIENT_SECRET || 'TITAN_COMMUNITY_CLIENT_SECRET';
+    private static readonly COVER_SECRET = process.env.TITAN_CLIENT_SECRET || '';
     private static pendingFetches = new Map<string, Promise<boolean>>();
     private static appIdCache = new Map<string, string>();
 
@@ -157,7 +157,7 @@ export class CoverPackService {
 
                 const masterBase = (process.env.TITAN_NODE_2 || '').replace(/\/$/, '');
                 const primaryBase = (Db.get<any>('app_seed_config')?.serverUrl || Db.get<any>('app_settings')?.serverUrl || masterBase).replace(/\/$/, '');
-                const bases = primaryBase === masterBase ? [masterBase] : [primaryBase, masterBase];
+                const bases = (primaryBase === masterBase ? [masterBase] : [primaryBase, masterBase]).filter(Boolean);
 
                 for (const base of bases) {
                     try {

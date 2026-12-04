@@ -73,6 +73,18 @@ const TOOLS: ToolDef[] = [
     serverKey: 'steamless',
     nameKey: 'settings.exp.tools.steamless',
     icon: '🛡️'
+  },
+  {
+    id: 'fmv_guard',
+    toolDir: 'fmv_guard',
+    zipName: 'TitanFMVGuard.zip',
+    dirName: '',
+    exeRel: 'titan_compat_helper.exe',
+    killImage: 'titan_compat_helper.exe',
+    prefKey: '',
+    serverKey: 'fmv_guard',
+    nameKey: 'settings.exp.fmvEngine',
+    icon: '🎬'
   }
 ]
 
@@ -159,7 +171,7 @@ export class ToolService {
     }
   }
 
-  static async fetchToolUrls(toolId: string): Promise<{ urls: string[]; sha1?: string; size?: number }> {
+  static async fetchToolUrls(toolId: string, timeoutMs = 8000): Promise<{ urls: string[]; version?: string; sha1?: string; size?: number }> {
     const def = mustGetTool(toolId)
     const sUrl = Db.get<any>('app_seed_config')?.serverUrl || ''
     const token = Db.getEncrypted<any>('auth_ticket')?.token
@@ -168,11 +180,12 @@ export class ToolService {
     try {
       const res = await titanFetch(`${sUrl}/titan/tool_download.php`, {
         method: 'POST',
+        timeout: timeoutMs,
         headers: { 'Content-Type': 'application/json', 'X-Titan-Token': token },
         body: JSON.stringify({ action: 'get', tool: def.serverKey })
       })
       if (!res.ok) throw new Error(`ERR_TOOL_SERVER:${res.status}`)
-      const json = await res.json() as { code?: number; msg?: string; data?: { urls?: string[]; sha1?: string; size?: number } }
+      const json = await res.json() as { code?: number; msg?: string; data?: { urls?: string[]; version?: string; sha1?: string; size?: number } }
       if (json.code !== 200) throw new Error('ERR_TOOL_SERVER:' + (json.msg || 'UNKNOWN'))
 
       const payload = json.data
@@ -185,7 +198,12 @@ export class ToolService {
       })
 
       if (urls.length === 0) throw new Error('ERR_TOOL_SERVER:NO_VALID_URLS')
-      return { urls, sha1: payload?.sha1, size: payload?.size }
+      return {
+        urls,
+        version: payload?.version ? String(payload.version).trim() : undefined,
+        sha1: payload?.sha1,
+        size: payload?.size
+      }
     } catch (e: any) {
       console.error('[ToolService] fetchToolUrls 失败:', def.id, e?.message || e)
       throw e
@@ -306,6 +324,9 @@ export class ToolService {
 
   static async install(toolId: string): Promise<{ success: boolean; error?: string }> {
     const def = mustGetTool(toolId)
+    if (def.id === this.FMV_TOOL_ID) {
+      return await this.installOrUpdateFmv(false)
+    }
     if (this.probeInstalled(def.id)) return { success: true }
 
     // 并发防护：若当前工具已在下载安装流程中，直接复用其 Promise，杜绝重复下载！
@@ -433,6 +454,269 @@ export class ToolService {
     throw lastErr
   }
 
+  private static readonly FMV_TOOL_ID = 'fmv_guard'
+  private static readonly FMV_VERSION_KEY = 'pref_tool_ver_fmv_guard'
+  private static readonly FMV_SHA1_KEY = 'pref_tool_sha1_fmv_guard'
+  private static readonly FMV_FILE_HASHES_KEY = 'pref_tool_file_hashes_fmv_guard'
+  private static readonly FMV_REQUIRED_FILES = [
+    'titan_guard.dll',
+    'titan_guard_x86.dll',
+    'titan_compat_helper.exe',
+    'titan_compat_helper32.exe',
+    'payload/TitanMonoGuard.dll',
+    'config/rules/unity_compat.json',
+    'config/rules/electron_compat.json',
+    'config/assets/1647220_media_catalog.dat'
+  ]
+
+  static getFmvBaseDir(): string {
+    return this.getToolDir(this.FMV_TOOL_ID)
+  }
+
+  static probeFmvIntegrity(): { ok: boolean; missing: string[]; baseDir: string } {
+    const baseDir = this.getFmvBaseDir()
+    const missing: string[] = []
+    for (const rel of this.FMV_REQUIRED_FILES) {
+      const full = path.join(baseDir, ...rel.split('/'))
+      try {
+        if (!fs.existsSync(full) || fs.statSync(full).size <= 0) {
+          missing.push(rel)
+        }
+      } catch {
+        missing.push(rel)
+      }
+    }
+    return { ok: missing.length === 0, missing, baseDir }
+  }
+
+  private static async computeFmvFileHashes(): Promise<Record<string, string>> {
+    const baseDir = this.getFmvBaseDir()
+    const hashes: Record<string, string> = {}
+    for (const rel of this.FMV_REQUIRED_FILES) {
+      const full = path.join(baseDir, ...rel.split('/'))
+      hashes[rel] = (await this.sha1OfFile(full)).toLowerCase()
+    }
+    return hashes
+  }
+
+  private static async verifyFmvFileHashes(allowUnrecorded = false): Promise<'ok' | 'unrecorded' | 'corrupt'> {
+    const saved = Db.get<Record<string, string>>(this.FMV_FILE_HASHES_KEY)
+    if (!saved || typeof saved !== 'object') {
+      return allowUnrecorded ? 'ok' : 'unrecorded'
+    }
+    const baseDir = this.getFmvBaseDir()
+    for (const rel of this.FMV_REQUIRED_FILES) {
+      const expected = typeof saved[rel] === 'string' ? saved[rel].trim().toLowerCase() : ''
+      if (!expected) {
+        return allowUnrecorded ? 'ok' : 'unrecorded'
+      }
+      const full = path.join(baseDir, ...rel.split('/'))
+      try {
+        const actual = (await this.sha1OfFile(full)).toLowerCase()
+        if (actual !== expected) return 'corrupt'
+      } catch {
+        return 'corrupt'
+      }
+    }
+    return 'ok'
+  }
+
+  static getFmvStatus() {
+    const integrity = this.probeFmvIntegrity()
+    return {
+      installed: integrity.ok,
+      complete: integrity.ok,
+      missing: integrity.missing,
+      version: Db.get<string>(this.FMV_VERSION_KEY) || '',
+      sha1: Db.get<string>(this.FMV_SHA1_KEY) || '',
+      installing: this.inFlightInstalls.has(this.FMV_TOOL_ID),
+      baseDir: integrity.baseDir
+    }
+  }
+
+  /**
+   * 纯只读元数据检查（不写盘、不触发下载，仅供启动后弹窗确认使用）
+   */
+  static async checkFmvUpdate(): Promise<{
+    checked: boolean
+    installed: boolean
+    complete: boolean
+    missing: string[]
+    hasUpdate: boolean
+    localVersion: string
+    remoteVersion: string
+    remoteSize: number
+    reason: string
+    error?: string
+  }> {
+    const st = this.getFmvStatus()
+    if (this.inFlightInstalls.has(this.FMV_TOOL_ID) || this.inFlightUninstalls.has(this.FMV_TOOL_ID)) {
+      return {
+        checked: false,
+        installed: st.installed,
+        complete: st.complete,
+        missing: st.missing,
+        hasUpdate: false,
+        localVersion: st.version,
+        remoteVersion: '',
+        remoteSize: 0,
+        reason: 'busy'
+      }
+    }
+    try {
+      const remote = await this.fetchToolUrls(this.FMV_TOOL_ID)
+      const remoteVer = String(remote.version || '').trim()
+      const remoteSha1 = String(remote.sha1 || '').trim().toLowerCase()
+      const localSha1 = st.sha1.trim().toLowerCase()
+
+      let reason = ''
+      if (!st.complete || (await this.verifyFmvFileHashes(true)) !== 'ok') {
+        reason = 'missing_files'
+      } else if (remoteSha1 && localSha1 !== remoteSha1) {
+        reason = 'sha1_mismatch'
+      } else if (remoteVer && st.version !== remoteVer) {
+        reason = 'version_mismatch'
+      }
+
+      return {
+        checked: true,
+        installed: st.installed,
+        complete: st.complete,
+        missing: st.missing,
+        hasUpdate: reason !== '',
+        localVersion: st.version,
+        remoteVersion: remoteVer,
+        remoteSize: remote.size || 0,
+        reason
+      }
+    } catch (e: any) {
+      return {
+        checked: false,
+        installed: st.installed,
+        complete: st.complete,
+        missing: st.missing,
+        hasUpdate: false,
+        localVersion: st.version,
+        remoteVersion: '',
+        remoteSize: 0,
+        reason: 'error',
+        error: e?.message || 'ERR_FMV_CHECK'
+      }
+    }
+  }
+
+  /**
+   * 校验本地完整度与 SHA1 对齐（本地优先、无网可降级复用，缺失/损坏/新版时拉取完整包覆盖安装）
+   */
+  static async installOrUpdateFmv(force = false): Promise<{ success: boolean; version?: string; error?: string }> {
+    const existing = this.inFlightInstalls.get(this.FMV_TOOL_ID)
+    if (existing) {
+      return await existing
+    }
+
+    const task = (async () => {
+      try {
+        let remote: { urls: string[]; version?: string; sha1?: string; size?: number } | null = null
+        if (!force) {
+          const cur = this.getFmvStatus()
+          const localSha1 = cur.sha1.trim().toLowerCase()
+          const hashState = cur.complete ? await this.verifyFmvFileHashes(false) : 'corrupt'
+          const localValidForOffline = cur.complete && !!localSha1 && hashState !== 'corrupt'
+
+          if (localValidForOffline) {
+            try {
+              const checkedRemote = await this.fetchToolUrls(this.FMV_TOOL_ID, 3000)
+              const remoteSha1 = String(checkedRemote.sha1 || '').trim().toLowerCase()
+              const remoteVer = String(checkedRemote.version || '').trim()
+              const remoteAligned = (!remoteSha1 || remoteSha1 === localSha1) && (!remoteVer || cur.version === remoteVer)
+              if (hashState === 'ok' && remoteAligned) {
+                return { success: true, version: remoteVer || cur.version || '1.0.0' }
+              }
+              // 云端 SHA1/版号变更或本地尚缺逐文件哈希基准：沿用本次探测结果直接全量覆盖刷新
+              remote = checkedRemote
+            } catch (checkErr: any) {
+              // 无网/服务器超时：只要本地文件齐备、未损坏且存在历史 SHA1 记录，走本地优先放行重开
+              if (cur.complete && !!localSha1) {
+                console.warn('[ToolService] FMV 开关云端核验失败，走本地完整缓存优先放行:', checkErr?.message || checkErr)
+                return { success: true, version: cur.version || '1.0.0' }
+              }
+            }
+          }
+        }
+
+        if (!remote) {
+          remote = await this.fetchToolUrls(this.FMV_TOOL_ID)
+        }
+        const parentDir = this.getFmvBaseDir()
+        fs.mkdirSync(parentDir, { recursive: true })
+        const raceDir = path.join(parentDir, `.race-${Date.now()}`)
+        let winnerGid = ''
+
+        try {
+          const raceRes = await this.raceDownload(remote.urls, raceDir, this.FMV_TOOL_ID, remote.size)
+          winnerGid = raceRes.winnerGid
+          const zipPath = raceRes.zipPath
+
+          if (remote.sha1 && String(remote.sha1).trim()) {
+            const actual = await this.sha1OfFile(zipPath)
+            if (actual.toLowerCase() !== String(remote.sha1).trim().toLowerCase()) {
+              console.error(`[ToolService] FMV 引擎 SHA1 校验熔断: 期望=${remote.sha1} 实际=${actual}`)
+              throw new Error('ERR_TOOL_SHA1')
+            }
+          }
+
+          await this.killProcessAsync('titan_compat_helper.exe')
+          await this.killProcessAsync('titan_compat_helper32.exe')
+          try {
+            await ArchiveService.extract(zipPath, parentDir, { overwrite: true })
+          } catch (extractErr: any) {
+            const msg = String(extractErr?.message || extractErr || '')
+            if (/ebusy|eperm|eacces|being used by another process|cannot open output file|占用|拒绝访问/i.test(msg)) {
+              throw new Error('ERR_FMV_FILE_LOCKED')
+            }
+            throw extractErr
+          }
+        } finally {
+          if (winnerGid) {
+            await DownloadService.removeTask(winnerGid).catch(() => {})
+            await new Promise(r => setTimeout(r, 200))
+          }
+          try {
+            await this.rmWithRetry(raceDir, 5)
+          } catch (e) {
+            console.error('[ToolService] FMV raceDir 清理失败:', raceDir, e)
+          }
+        }
+
+        const integrity = this.probeFmvIntegrity()
+        if (!integrity.ok) {
+          throw new Error('ERR_FMV_FILES_MISSING:' + integrity.missing.join(','))
+        }
+
+        const finalVer = remote.version || Db.get<string>(this.FMV_VERSION_KEY) || '1.0.0'
+        Db.set(this.FMV_VERSION_KEY, finalVer)
+        if (remote.sha1 && String(remote.sha1).trim()) {
+          Db.set(this.FMV_SHA1_KEY, String(remote.sha1).trim().toLowerCase())
+        }
+        try {
+          Db.set(this.FMV_FILE_HASHES_KEY, await this.computeFmvFileHashes())
+        } catch {}
+        console.log(`[ToolService] FMV 兼容引擎就绪: v${finalVer}`)
+        return { success: true, version: finalVer }
+      } catch (e: any) {
+        console.error('[ToolService] FMV 兼容引擎安装/更新失败:', e?.message || e)
+        return { success: false, error: e?.message || 'ERR_TOOL_INSTALL' }
+      }
+    })()
+
+    this.inFlightInstalls.set(this.FMV_TOOL_ID, task)
+    try {
+      return await task
+    } finally {
+      this.inFlightInstalls.delete(this.FMV_TOOL_ID)
+    }
+  }
+
   static async uninstall(toolId: string): Promise<{ success: boolean; error?: string }> {
     const def = mustGetTool(toolId)
 
@@ -448,6 +732,11 @@ export class ToolService {
         // 关键级联清理: 卸载 ASF 时同时杀死后台 ArchiSteamFarm.exe，释放文件占用锁
         if (def.id === 'asf') {
           await this.killProcessAsync('ArchiSteamFarm.exe')
+        } else if (def.id === this.FMV_TOOL_ID) {
+          await this.killProcessAsync('titan_compat_helper32.exe')
+          Db.set(this.FMV_VERSION_KEY, '')
+          Db.set(this.FMV_SHA1_KEY, '')
+          Db.set(this.FMV_FILE_HASHES_KEY, null)
         }
         await this.rmWithRetry(target)
         console.log(`[ToolService] uninstall OK: ${def.id}`)
@@ -501,9 +790,9 @@ export class ToolService {
 
     // 智能防呆自愈：如果本地目标工具目录尚无可执行文件，但开发工作区已就绪，立即秒级复制自愈
     if (!installed) {
-      const devSourceDir = 'D:\\工作\\TitanPatcher'
-      const devExe = path.join(devSourceDir, 'TitanPatcher.exe')
-      if (fs.existsSync(devExe)) {
+      const devSourceDir = process.env.TITAN_PATCHER_DEV_DIR || ''
+      const devExe = devSourceDir ? path.join(devSourceDir, 'TitanPatcher.exe') : ''
+      if (devExe && fs.existsSync(devExe)) {
         try {
           const parentDir = this.getToolDir(toolId)
           fs.mkdirSync(parentDir, { recursive: true })
@@ -815,6 +1104,31 @@ export function registerToolService(onChanged?: (data: { toolId: string; install
       return await ToolService.launch(toolId, payload)
     } catch (e: any) {
       return { success: false, error: e?.message || 'ERR_TOOL_LAUNCH' }
+    }
+  })
+
+  ipcMain.removeHandler('tools:fmv-status')
+  ipcMain.handle('tools:fmv-status', async () => {
+    try {
+      return ToolService.getFmvStatus()
+    } catch (e: any) {
+      return { installed: false, complete: false, missing: [], version: '', sha1: '', installing: false, baseDir: '', error: e?.message }
+    }
+  })
+
+  ipcMain.removeHandler('tools:fmv-check-update')
+  ipcMain.handle('tools:fmv-check-update', async () => {
+    return await ToolService.checkFmvUpdate()
+  })
+
+  ipcMain.removeHandler('tools:fmv-install')
+  ipcMain.handle('tools:fmv-install', async (_e, force = false) => {
+    try {
+      const res = await ToolService.installOrUpdateFmv(!!force)
+      onChanged?.({ toolId: 'fmv_guard', installed: res.success && ToolService.probeFmvIntegrity().ok })
+      return res
+    } catch (e: any) {
+      return { success: false, error: e?.message || 'ERR_TOOL_INSTALL' }
     }
   })
 }

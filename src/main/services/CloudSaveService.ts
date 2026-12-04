@@ -1,8 +1,11 @@
 // 文件路径: src/services/CloudSaveService.ts
 import fs from 'node:fs'
 import path from 'node:path'
-import { execSync } from 'node:child_process'
-import { app, dialog, BrowserWindow, ipcMain } from 'electron'
+import http from 'node:http'
+import crypto from 'node:crypto'
+import os from 'node:os'
+import { execSync, execFile } from 'node:child_process'
+import { app, dialog, BrowserWindow, ipcMain, shell } from 'electron'
 import axios from 'axios'
 import { SteamDetector } from './SteamDetector'
 import { ModeSwitchService } from './ModeSwitchService'
@@ -163,12 +166,13 @@ export class CloudSaveService {
     return norm.length > 3 ? norm.replace(/[\\/]+$/, '') : norm
   }
 
-  // 收集有效 CR 存储根目录（优先 TC ostDir，兼容已设置的 CR_STATE_DIR，仅无数据时兜底 Steam 根）
+  // 收集有效 CR 存储根目录（优先 TC ostDir，兼容已设置的 CR_STATE_DIR，开发模式下额外兼容正式版 D:\TitanCore\ost，仅无数据时兜底 Steam 根）
   private static getCrRootCandidates(steamPath?: string | null): string[] {
     const rawList: Array<string | null | undefined> = [
       ModeSwitchService.ostDir,
       process.env.CR_STATE_DIR,
-      WinNative.regReadString('HKCU', 'Environment', 'CR_STATE_DIR')
+      WinNative.regReadString('HKCU', 'Environment', 'CR_STATE_DIR'),
+      !app.isPackaged ? 'D:\\TitanCore\\ost' : null
     ]
     const seen = new Set<string>()
     const result: string[] = []
@@ -309,6 +313,21 @@ export class CloudSaveService {
   // TC-P13: 启动静默自检(无弹窗) -- 已存在且值不符→重写; 不存在且无旧数据→写入; 有旧数据→兜底内存并自动安全平滑迁移
   static async ensureCrEnvAtStartup(): Promise<void> {
     try {
+      // 开发模式 (!app.isPackaged) 保护：若本机已安装正式版 D:\TitanCore\ost，直接复用正式目录，严禁用源码目录覆写注册表或生成空目录导致扫不到本地存档
+      if (!app.isPackaged) {
+        const appRootLower = app.getAppPath().toLowerCase()
+        const regCr = WinNative.regReadString('HKCU', 'Environment', 'CR_STATE_DIR') || ''
+        const installedOst = 'D:\\TitanCore\\ost'
+        const devTarget =
+          regCr && !regCr.toLowerCase().startsWith(appRootLower) && fs.existsSync(regCr)
+            ? regCr
+            : fs.existsSync(installedOst)
+            ? installedOst
+            : ModeSwitchService.ostDir
+        process.env.CR_STATE_DIR = devTarget
+        return
+      }
+
       const want = ModeSwitchService.ostDir
       const cur = process.env.CR_STATE_DIR
       const det = await SteamDetector.detect()
@@ -856,7 +875,7 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
     const crRoots = this.getCrRootCandidates(steamPath)
     if (crRoots.length === 0) return { items: [] }
 
-    const foundAppIds = new Set<string>()
+    const foundApps = new Map<string, { accFolder: string; savePath: string; crRoot: string }>()
     for (const crRoot of crRoots) {
       for (const accFolder of aliases) {
         const accountDir = path.join(crRoot, 'cloud_redirect', 'storage', accFolder)
@@ -864,10 +883,10 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
         try {
           const entries = await this.withRetry(() => fs.readdirSync(accountDir, { withFileTypes: true }))
           for (const entry of entries) {
-            if (entry.isDirectory() && /^\d+$/.test(entry.name) && !foundAppIds.has(entry.name)) {
+            if (entry.isDirectory() && /^\d+$/.test(entry.name) && !foundApps.has(entry.name)) {
               const savePath = path.join(accountDir, entry.name)
               if (this.checkHasActualSave(savePath)) {
-                foundAppIds.add(entry.name)
+                foundApps.set(entry.name, { accFolder, savePath, crRoot })
               }
             }
           }
@@ -875,9 +894,17 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
       }
     }
 
+    const logStatusCache = new Map<string, Map<string, { state: 'ok' | 'error'; timeText: string; detail: string; errorCode?: 'rate_limit' | 'auth' | 'timeout' | 'interrupted' | 'generic' }>>()
     const libraryPaths = steamPath ? this.getSteamLibraryPaths(steamPath) : []
     const items: any[] = []
-    for (const appId of Array.from(foundAppIds).sort()) {
+    for (const appId of Array.from(foundApps.keys()).sort()) {
+      const info = foundApps.get(appId)!
+      let logMap = logStatusCache.get(info.crRoot)
+      if (!logMap) {
+        logMap = this.parseRecentCrLogStatus(info.crRoot)
+        logStatusCache.set(info.crRoot, logMap)
+      }
+      const syncStatus = this.inspectAppCrSyncStatus(info.savePath, info.accFolder, appId, logMap)
       const gameName = libraryPaths.length > 0 ? this.findGameNameInLibraries(libraryPaths, appId) : null
       const headerPath = steamPath ? CoverPackService.resolveSteamHeader(appId, steamPath) : null
       const headerImage = headerPath
@@ -890,11 +917,255 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
         headerImage,
         hasLocal: true,
         hasCloud: false,
-        cloudDate: ''
+        cloudDate: '',
+        ...syncStatus
       })
     }
 
     return { items }
+  }
+
+  private static formatShortSyncTime(ms: number): string {
+    if (!Number.isFinite(ms) || ms <= 0) return ''
+    const d = new Date(ms)
+    const pad = (n: number) => String(n).padStart(2, '0')
+    return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  }
+
+  private static formatIsoDatePrefix(ms: number): string {
+    if (!Number.isFinite(ms) || ms <= 0) return ''
+    const d = new Date(ms)
+    const pad = (n: number) => String(n).padStart(2, '0')
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+  }
+
+  private static addOneDayYmd(ymd: string): string {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd
+    const [y, m, d] = ymd.split('-').map(Number)
+    const dt = new Date(y, m - 1, d + 1)
+    const pad = (n: number) => String(n).padStart(2, '0')
+    return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`
+  }
+
+  private static parseRecentCrLogStatus(crRoot: string): Map<string, { state: 'ok' | 'error'; timeText: string; detail: string; errorCode?: 'rate_limit' | 'auth' | 'timeout' | 'interrupted' | 'generic' }> {
+    const map = new Map<string, { state: 'ok' | 'error'; timeText: string; detail: string; errorCode?: 'rate_limit' | 'auth' | 'timeout' | 'interrupted' | 'generic' }>()
+    const logPath = path.join(crRoot, 'cloud_redirect.log')
+    if (!fs.existsSync(logPath)) return map
+
+    let text = ''
+    let currentYmd = ''
+    try {
+      const stat = fs.statSync(logPath)
+      currentYmd = this.formatIsoDatePrefix(stat.mtimeMs)
+      const maxRead = 65536
+      const readLen = Math.min(stat.size, maxRead)
+      if (readLen <= 0) return map
+      const offset = stat.size - readLen
+      const fd = fs.openSync(logPath, 'r')
+      try {
+        const buf = Buffer.allocUnsafe(readLen)
+        fs.readSync(fd, buf, 0, readLen, offset)
+        text = buf.toString('utf8')
+        if (offset > 0) {
+          const nl = text.indexOf('\n')
+          if (nl >= 0) text = text.slice(nl + 1)
+        }
+      } finally {
+        fs.closeSync(fd)
+      }
+    } catch {
+      return map
+    }
+
+    let prevHour: number | null = null
+    for (const rawLine of text.split(/\r?\n/)) {
+      const line = rawLine.trim()
+      if (!line) continue
+
+      const hdr = line.match(/CloudRedirect loaded at (\d{4}-\d{2}-\d{2})\s+(\d{2}):\d{2}:\d{2}/)
+      if (hdr) {
+        currentYmd = hdr[1]
+        prevHour = parseInt(hdr[2], 10)
+        continue
+      }
+
+      if (
+        line.includes('lookup failed for') ||
+        line.includes('KV injector not ready') ||
+        line.includes('falling back to local-only') ||
+        line.includes('to avoid false cloud error')
+      ) {
+        continue
+      }
+
+      let curHour: number | null = null
+      let hhmm = ''
+      const tsMatch = line.match(/^\[(\d{2}):(\d{2}):\d{2}\]/)
+      if (tsMatch) {
+        curHour = parseInt(tsMatch[1], 10)
+        hhmm = `${tsMatch[1]}:${tsMatch[2]}`
+        if (prevHour !== null && prevHour >= 18 && curHour < 6 && currentYmd) {
+          currentYmd = this.addOneDayYmd(currentYmd)
+        }
+        prevHour = curHour
+      }
+      const mmdd = currentYmd ? currentYmd.slice(5) : ''
+      const timeText = hhmm ? (mmdd ? `${mmdd} ${hhmm}` : hhmm) : ''
+
+      let acctId = ''
+      let appId = ''
+      const pathMatch = line.match(/(?:^|[\s'\/])(\d{5,12})\/(\d{2,10})\//)
+      if (pathMatch) {
+        acctId = pathMatch[1]
+        appId = pathMatch[2]
+      } else {
+        const appMatch = line.match(/\bapp[= ](\d{2,10})\b/i)
+        if (!appMatch) continue
+        appId = appMatch[1]
+        const acctMatch = line.match(/\b(?:acct|account)[= ](\d{5,12})\b/i)
+        if (acctMatch) acctId = acctMatch[1]
+      }
+
+      const mapKey = acctId ? `${acctId}:${appId}` : appId
+
+      if (
+        /PublishCloudState app \d+:\s*published/i.test(line) ||
+        /CompleteBatch\(pub\):\s*publish\b.*\bsucceeded/i.test(line) ||
+        /CommitFileUpload.*succeeded=1/i.test(line)
+      ) {
+        map.set(mapKey, { state: 'ok', timeText, detail: '' })
+        continue
+      }
+
+      if (
+        /\b(?:HTTP|status)\s*(429|5\d{2}|401|403|404)\b/i.test(line) ||
+        /CompleteBatch\(pub\):\s*publish\b.*\b(?:failed|skipped)/i.test(line) ||
+        /all publish attempts exhausted/i.test(line) ||
+        /\b(?:BG upload|Upload)\s+FAILED\b/i.test(line) ||
+        /UploadBatch:\s*failed/i.test(line) ||
+        /CompleteBatch\b.*\bFAILED\b/i.test(line) ||
+        /PublishCloudState.*failed|CommitFileUpload.*succeeded=0|PromoteStagedBatch.*failed|rate[\s_-]*limit|timed?\s*out|interrupted/i.test(line)
+      ) {
+        let errorCode: 'rate_limit' | 'auth' | 'timeout' | 'interrupted' | 'generic' = 'generic'
+        let detail = '网盘同步遇到异常，将在下次启动/退出游戏时自动重试'
+        if (/\b(?:HTTP|status)?\s*(?:429|503)\b|rate[\s_-]*limit/i.test(line)) {
+          errorCode = 'rate_limit'
+          detail = '网盘触发限流 (429/503)，将在下次启动/退出游戏时自动重试'
+        } else if (/\b(?:HTTP|status)?\s*(?:401|403)\b/i.test(line)) {
+          errorCode = 'auth'
+          detail = '网盘鉴权失效 (401/403)，请重新授权或检查密码'
+        } else if (/timed?\s*out/i.test(line)) {
+          errorCode = 'timeout'
+          detail = '网络请求超时，将在下次启动/退出游戏时自动重试'
+        } else if (/interrupted/i.test(line)) {
+          errorCode = 'interrupted'
+          detail = '上次上传被中断，将在下次启动/退出游戏时自动续传'
+        }
+        map.set(mapKey, { state: 'error', timeText, detail, errorCode })
+      }
+    }
+    return map
+  }
+
+  private static inspectAppCrSyncStatus(
+    saveDir: string,
+    accFolder: string,
+    appId: string,
+    logMap: Map<string, { state: 'ok' | 'error'; timeText: string; detail: string; errorCode?: 'rate_limit' | 'auth' | 'timeout' | 'interrupted' | 'generic' }>
+  ): {
+    crSyncState: 'synced' | 'error' | 'pending'
+    crSyncTime: string
+    crSyncVersion: number
+    crSyncError: string
+    crSyncErrorCode?: 'rate_limit' | 'auth' | 'timeout' | 'interrupted' | 'generic'
+  } {
+    let crSyncVersion = 0
+    try {
+      const cnPath = path.join(saveDir, 'cn.cloudredirect')
+      if (fs.existsSync(cnPath)) {
+        const v = parseInt(fs.readFileSync(cnPath, 'utf8').trim(), 10)
+        if (Number.isFinite(v) && v > 0) crSyncVersion = v
+      }
+    } catch {}
+
+    let latestTsSec = 0
+    const manifestPath = path.join(saveDir, 'manifest.cloudredirect')
+    try {
+      if (fs.existsSync(manifestPath)) {
+        const obj = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+        if (obj && typeof obj === 'object') {
+          for (const entry of Object.values<any>(obj)) {
+            const ts = Number(entry?.ts || 0)
+            if (Number.isFinite(ts) && ts > latestTsSec) latestTsSec = ts
+          }
+        }
+      }
+    } catch {}
+
+    let crSyncTime = latestTsSec > 0 ? this.formatShortSyncTime(latestTsSec * 1000) : ''
+    if (!crSyncTime) {
+      for (const rel of ['manifest.cloudredirect', 'cn.cloudredirect']) {
+        try {
+          const p = path.join(saveDir, rel)
+          if (fs.existsSync(p)) {
+            crSyncTime = this.formatShortSyncTime(fs.statSync(p).mtimeMs)
+            if (crSyncTime) break
+          }
+        } catch {}
+      }
+    }
+
+    let hasPendingUpload = false
+    let pendingTime = ''
+    try {
+      const pendingPath = path.join(saveDir, 'pending_ops.cloudredirect')
+      if (fs.existsSync(pendingPath)) {
+        const pj = JSON.parse(fs.readFileSync(pendingPath, 'utf8'))
+        const ops = Array.isArray(pj?.pending_remote_operations) ? pj.pending_remote_operations : []
+        for (const op of ops) {
+          const code = Number(op?.operation || 0)
+          if (code === 2 || code === 3) {
+            hasPendingUpload = true
+            const t = Number(op?.time_last_updated || 0)
+            if (t > 0) pendingTime = this.formatShortSyncTime(t * 1000)
+          }
+        }
+      }
+    } catch {}
+
+    const logEntry = logMap.get(`${accFolder}:${appId}`) || logMap.get(appId)
+    if (hasPendingUpload) {
+      return {
+        crSyncState: 'error',
+        crSyncTime: logEntry?.timeText || pendingTime || crSyncTime,
+        crSyncVersion,
+        crSyncError: logEntry?.state === 'error' ? logEntry.detail : '上次退出游戏时存档上传未完成，将在下次启动/退出游戏自动续传',
+        crSyncErrorCode: logEntry?.state === 'error' ? (logEntry.errorCode || 'interrupted') : 'interrupted'
+      }
+    }
+    if (logEntry?.state === 'error') {
+      return {
+        crSyncState: 'error',
+        crSyncTime: logEntry.timeText || crSyncTime,
+        crSyncVersion,
+        crSyncError: logEntry.detail,
+        crSyncErrorCode: logEntry.errorCode || 'generic'
+      }
+    }
+    if (crSyncVersion > 0 || crSyncTime) {
+      return {
+        crSyncState: 'synced',
+        crSyncTime: crSyncTime || logEntry?.timeText || '',
+        crSyncVersion,
+        crSyncError: ''
+      }
+    }
+    return {
+      crSyncState: 'pending',
+      crSyncTime: '',
+      crSyncVersion: 0,
+      crSyncError: ''
+    }
   }
 
   private static getSteamLibraryPaths(steamPath: string): string[] {
@@ -1668,6 +1939,1386 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
       else fs.copyFileSync(s, d)
     }
   }
+
+  // ================= TC-CR 自有网盘全自动同步配置底座 =================
+
+  private static activeOAuthServer: http.Server | null = null
+  private static activeOAuthAbort: (() => void) | null = null
+  private static reconcileInFlight: Promise<any> | null = null
+
+  private static readonly ONEDRIVE_CLIENT_ID = process.env.TITAN_ONEDRIVE_CLIENT_ID || ''
+  private static readonly ONEDRIVE_CLIENT_SECRET = process.env.TITAN_ONEDRIVE_CLIENT_SECRET || ''
+  private static readonly ONEDRIVE_SCOPE = 'Files.ReadWrite offline_access'
+  private static readonly ONEDRIVE_REDIRECT_URI = 'http://localhost:53682/'
+  private static readonly ONEDRIVE_AUTH_URL = 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize'
+  private static readonly ONEDRIVE_TOKEN_URL = 'https://login.microsoftonline.com/common/oauth2/v2.0/token'
+
+  private static getCurrentTcUserId(): string {
+    try {
+      const ticket = Db.getEncrypted<any>('auth_ticket')
+      if (ticket?.userId) {
+        return String(ticket.userId).trim()
+      }
+      const up = Db.get<any>('user_profile')
+      const raw = up?.id ?? up?.user_id ?? up?.uid ?? ''
+      return String(raw || '').trim()
+    } catch {
+      return ''
+    }
+  }
+
+  private static getProfileCacheKey(uid?: string): string {
+    const clean = String(uid || '').trim()
+    return clean ? `cr_auto_profile_cache:u_${clean}` : 'cr_auto_profile_cache:u_guest'
+  }
+
+  private static readUserProviderCache(
+    uid: string,
+    provider: string
+  ): { provider: string; sync_path: string; cred_file: string; cred_json: string; updated_at: number } | null {
+    const normProvider = provider === 'dav' ? 'webdav' : String(provider || '').toLowerCase().trim()
+    const key = this.getProfileCacheKey(uid)
+    const store = Db.getEncrypted<any>(key)
+    if (store && typeof store === 'object' && store.providers && typeof store.providers === 'object') {
+      const hit = store.providers[normProvider]
+      if (hit && typeof hit === 'object') {
+        return {
+          provider: String(hit.provider || normProvider),
+          sync_path: String(hit.sync_path || ''),
+          cred_file: String(hit.cred_file || ''),
+          cred_json: String(hit.cred_json || ''),
+          updated_at: Number(hit.updated_at || 0)
+        }
+      }
+    }
+    // Safe one-way migration from pre-UID global cr_auto_profile_cache ONLY if no conflicting owner_uid exists
+    const legacy = Db.getEncrypted<any>('cr_auto_profile_cache')
+    if (legacy && typeof legacy === 'object' && legacy.provider) {
+      const { configDir } = this.resolveCrConfigDir()
+      const meta = this.readSyncMeta(configDir)
+      if (!meta.owner_uid || !uid || meta.owner_uid === uid) {
+        const legProv = legacy.provider === 'dav' ? 'webdav' : String(legacy.provider || '').toLowerCase().trim()
+        this.writeUserProviderCache(uid, {
+          provider: legProv,
+          sync_path: String(legacy.sync_path || ''),
+          cred_file: String(legacy.cred_file || ''),
+          cred_json: String(legacy.cred_json || '')
+        })
+        if (uid) {
+          Db.setEncrypted('cr_auto_profile_cache', null)
+        }
+        if (legProv === normProvider) {
+          return {
+            provider: legProv,
+            sync_path: String(legacy.sync_path || ''),
+            cred_file: String(legacy.cred_file || ''),
+            cred_json: String(legacy.cred_json || ''),
+            updated_at: Math.floor(Date.now() / 1000)
+          }
+        }
+      }
+    }
+    if (uid) {
+      const guestStore = Db.getEncrypted<any>('cr_auto_profile_cache:u_guest')
+      if (guestStore && typeof guestStore === 'object' && guestStore.providers && typeof guestStore.providers === 'object') {
+        const { configDir } = this.resolveCrConfigDir()
+        const meta = this.readSyncMeta(configDir)
+        if (!meta.owner_uid || meta.owner_uid === uid) {
+          for (const entry of Object.values<any>(guestStore.providers)) {
+            if (entry?.provider) {
+              this.writeUserProviderCache(uid, {
+                provider: String(entry.provider),
+                sync_path: String(entry.sync_path || ''),
+                cred_file: String(entry.cred_file || ''),
+                cred_json: String(entry.cred_json || '')
+              })
+            }
+          }
+          Db.setEncrypted('cr_auto_profile_cache:u_guest', null)
+          const migratedHit = guestStore.providers[normProvider]
+          if (migratedHit && typeof migratedHit === 'object') {
+            return {
+              provider: String(migratedHit.provider || normProvider),
+              sync_path: String(migratedHit.sync_path || ''),
+              cred_file: String(migratedHit.cred_file || ''),
+              cred_json: String(migratedHit.cred_json || ''),
+              updated_at: Number(migratedHit.updated_at || 0)
+            }
+          }
+        }
+      }
+    }
+    return null
+  }
+
+  private static writeUserProviderCache(
+    uid: string,
+    entry: { provider: string; sync_path: string; cred_file: string; cred_json: string }
+  ): void {
+    const normProvider = entry.provider === 'dav' ? 'webdav' : String(entry.provider || '').toLowerCase().trim()
+    if (!normProvider) return
+    const key = this.getProfileCacheKey(uid)
+    const prev = Db.getEncrypted<any>(key)
+    const nextStore = {
+      uid: String(uid || ''),
+      active: normProvider,
+      providers: {
+        ...(prev?.providers && typeof prev.providers === 'object' ? prev.providers : {}),
+        [normProvider]: {
+          provider: normProvider,
+          sync_path: String(entry.sync_path || ''),
+          cred_file: String(entry.cred_file || ''),
+          cred_json: String(entry.cred_json || ''),
+          updated_at: Math.floor(Date.now() / 1000)
+        }
+      }
+    }
+    Db.setEncrypted(key, nextStore)
+  }
+
+  static clearSessionSyncState(): void {
+    this.reconcileInFlight = null
+    try {
+      Db.setEncrypted('cr_auto_profile_cache', null)
+    } catch {}
+  }
+
+  private static atomicWriteUtf8(filePath: string, content: string): void {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true })
+    const uniq = `${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 7)}`
+    const tmp = `${filePath}.${uniq}.tmp`
+    try {
+      fs.writeFileSync(tmp, content, { encoding: 'utf8', mode: 0o600 })
+      fs.renameSync(tmp, filePath)
+    } catch (e) {
+      try {
+        if (fs.existsSync(tmp)) fs.unlinkSync(tmp)
+      } catch {}
+      throw e
+    }
+  }
+
+  private static resolveCrConfigDir(): { stateRoot: string; configDir: string } {
+    let stateRoot = this.getCrRoot(SteamDetector.lastDetectedPath || undefined)
+    if (!stateRoot) {
+      stateRoot = ModeSwitchService.ostDir
+    }
+    return {
+      stateRoot,
+      configDir: path.join(stateRoot, 'cloud_redirect')
+    }
+  }
+
+  private static readCrConfigJson(configDir: string): Record<string, any> {
+    const base: Record<string, any> = { cloud_redirect: true }
+    const cfgPath = path.join(configDir, 'config.json')
+    try {
+      if (fs.existsSync(cfgPath)) {
+        const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'))
+        if (parsed && typeof parsed === 'object') {
+          return { ...base, ...parsed }
+        }
+      }
+    } catch {}
+    return base
+  }
+
+  private static writeCrConfigJson(configDir: string, cfg: Record<string, any>): void {
+    const cfgPath = path.join(configDir, 'config.json')
+    this.atomicWriteUtf8(cfgPath, JSON.stringify(cfg, null, 2))
+  }
+
+  private static detectLocalSyncFolders(): Array<{ label: string; path: string; kind: string }> {
+    const out: Array<{ label: string; path: string; kind: string }> = []
+    const seen = new Set<string>()
+    const home = os.homedir()
+
+    const add = (kind: string, label: string, parentDir: string) => {
+      if (!parentDir) return
+      try {
+        const cleanParent = path.resolve(parentDir)
+        if (!fs.existsSync(cleanParent) || !fs.statSync(cleanParent).isDirectory()) return
+        const target = path.join(cleanParent, 'TitanSaveSync')
+        const key = target.toLowerCase()
+        if (seen.has(key)) return
+        seen.add(key)
+        out.push({ kind, label, path: target })
+      } catch {}
+    }
+
+    for (const k of ['OneDriveConsumer', 'OneDrive', 'OneDriveCommercial']) {
+      if (process.env[k]) add('onedrive', 'OneDrive 同步目录', process.env[k]!)
+    }
+    for (const nut of [
+      path.join(home, 'Nutstore', '1', '我的坚果云'),
+      path.join(home, 'Documents', '我的坚果云'),
+      'D:\\我的坚果云',
+      'E:\\我的坚果云'
+    ]) {
+      add('jianguoyun', '坚果云同步目录（免应用密码）', nut)
+    }
+    for (const bd of [path.join(home, 'BaiduNetdiskSync'), 'D:\\BaiduNetdiskSync']) {
+      add('baidu', '百度网盘同步空间', bd)
+    }
+    add('aliyun', '阿里云盘同步盘', path.join(home, 'AliyunDrive'))
+    return out
+  }
+
+  private static ensureCrCliReady(stateRoot: string): string {
+    const cliPath = path.join(stateRoot, 'cloud_redirect_cli.exe')
+    let cachedCli = ModeSwitchService.findInDir(ModeSwitchService.toolsDir, 'cloud_redirect_cli.exe')
+    if (!cachedCli || !fs.existsSync(cachedCli)) {
+      ModeSwitchService.tryExtractToolsCache()
+      cachedCli = ModeSwitchService.findInDir(ModeSwitchService.toolsDir, 'cloud_redirect_cli.exe')
+    }
+    if (cachedCli && fs.existsSync(cachedCli)) {
+      let needsCopy = !fs.existsSync(cliPath)
+      if (!needsCopy) {
+        try {
+          if (fs.statSync(cachedCli).size !== fs.statSync(cliPath).size) needsCopy = true
+        } catch {
+          needsCopy = true
+        }
+      }
+      if (needsCopy) {
+        try {
+          if (!fs.existsSync(stateRoot)) fs.mkdirSync(stateRoot, { recursive: true })
+          fs.copyFileSync(cachedCli, cliPath)
+        } catch {}
+      }
+    }
+    return cliPath
+  }
+
+  private static runCrCliAuthStatus(stateRoot: string, provider: string): Promise<{ ok: boolean; error?: string } | null> {
+    const cliPath = this.ensureCrCliReady(stateRoot)
+    if (!fs.existsSync(cliPath)) return Promise.resolve(null)
+    return new Promise((resolve) => {
+      execFile(
+        cliPath,
+        ['auth-status', provider],
+        {
+          cwd: stateRoot,
+          timeout: 10000,
+          windowsHide: true,
+          env: { ...process.env, CR_STATE_DIR: stateRoot }
+        },
+        (_err, stdout) => {
+          try {
+            const lines = String(stdout || '').trim().split(/\r?\n/)
+            for (let i = lines.length - 1; i >= 0; i--) {
+              const line = lines[i].trim()
+              if (line.startsWith('{') && line.endsWith('}')) {
+                const j = JSON.parse(line)
+                resolve({ ok: !!j.authenticated, error: j.error || '' })
+                return
+              }
+            }
+          } catch {}
+          resolve(null)
+        }
+      )
+    })
+  }
+
+  static async getAutoCloudConfig() {
+    const { stateRoot, configDir } = this.resolveCrConfigDir()
+    const cfg = this.readCrConfigJson(configDir)
+    const provider = String(cfg.provider || 'local').toLowerCase().trim() || 'local'
+    const syncPath = String(cfg.sync_path || '')
+    let webdavUrl = String(cfg.webdav_url || '')
+    let webdavUser = String(cfg.webdav_user || '')
+
+    const credFileMap: Record<string, string> = {
+      webdav: 'webdav_credentials.json',
+      dav: 'webdav_credentials.json',
+      onedrive: 'onedrive_tokens.json'
+    }
+    const credFile = credFileMap[provider] || ''
+    const credFullPath = credFile ? path.join(configDir, credFile) : ''
+    let hasCredentials = false
+
+    if (provider === 'local' || provider === 'none') {
+      hasCredentials = true
+    } else if (provider === 'folder') {
+      hasCredentials = !!syncPath && fs.existsSync(syncPath)
+    } else if (credFullPath && fs.existsSync(credFullPath)) {
+      try {
+        const rawBuf = fs.readFileSync(credFullPath)
+        hasCredentials = rawBuf.length > 2
+        // Legacy plaintext JSON fallback before DLL/CLI converts to DPAPI
+        if (rawBuf.length > 2 && rawBuf[0] === 0x7b && (provider === 'webdav' || provider === 'dav')) {
+          const parsed = JSON.parse(rawBuf.toString('utf8'))
+          if (!webdavUrl && parsed.url) webdavUrl = String(parsed.url)
+          if (!webdavUser && parsed.username) webdavUser = String(parsed.username)
+        }
+      } catch {}
+    }
+
+    let authenticated = hasCredentials
+    let authError = ''
+    if (provider !== 'local' && provider !== 'none' && provider !== 'folder' && hasCredentials) {
+      const cliRes = await this.runCrCliAuthStatus(stateRoot, provider)
+      if (cliRes) {
+        authenticated = cliRes.ok
+        authError = cliRes.error || ''
+      }
+    }
+
+    const uid = this.getCurrentTcUserId()
+    const hasSavedWebdav = Boolean(
+      cfg.webdav_url &&
+        (fs.existsSync(path.join(configDir, 'webdav_credentials.json')) || this.readUserProviderCache(uid, 'webdav')?.cred_json)
+    )
+
+    return {
+      provider: provider === 'dav' ? 'webdav' : provider,
+      syncPath,
+      webdavUrl,
+      webdavUser,
+      hasCredentials,
+      hasSavedWebdav,
+      authenticated,
+      authError,
+      steamRunning: WinNative.isProcessRunning('steam.exe'),
+      hasCrDll: fs.existsSync(path.join(stateRoot, 'cloud_redirect.dll')),
+      detectedSyncDirs: this.detectLocalSyncFolders()
+    }
+  }
+
+  static async pickAutoSyncDirectory(): Promise<{ canceled: boolean; path: string }> {
+    const win = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0]
+    const res = await dialog.showOpenDialog(win, {
+      title: '选择网盘同步文件夹（如 OneDrive / 我的坚果云 / 百度同步空间）',
+      properties: ['openDirectory', 'createDirectory']
+    })
+    if (res.canceled || !res.filePaths?.[0]) {
+      return { canceled: true, path: '' }
+    }
+    return { canceled: false, path: res.filePaths[0] }
+  }
+
+  static async saveAutoFolderProvider(syncPath: string): Promise<{ success: boolean; msg?: string; steamRunning?: boolean }> {
+    const clean = String(syncPath || '').trim()
+    if (!clean) return { success: false, msg: '请选择有效的同步文件夹路径' }
+    try {
+      fs.mkdirSync(clean, { recursive: true })
+      const { configDir } = this.resolveCrConfigDir()
+      const cfg = this.readCrConfigJson(configDir)
+      cfg.cloud_redirect = true
+      cfg.provider = 'folder'
+      cfg.sync_path = clean
+      this.writeCrConfigJson(configDir, cfg)
+      this.recordLocalLogicalProfile(configDir, 'folder', clean, '', '')
+      return { success: true, steamRunning: WinNative.isProcessRunning('steam.exe') }
+    } catch (e: any) {
+      return { success: false, msg: e?.message || '无法创建或写入同步目录' }
+    }
+  }
+
+  static async testAutoWebDav(input: { url: string; username: string; password: string }): Promise<{ success: boolean; msg: string }> {
+    let u = String(input?.url || '').trim()
+    const username = String(input?.username || '').trim()
+    const password = String(input?.password || '').trim()
+
+    if (!u) return { success: false, msg: 'WebDAV 服务器地址不能为空' }
+    if (!/^https?:\/\//i.test(u)) return { success: false, msg: '服务器地址需以 https:// 或 http:// 开头' }
+    if (!u.endsWith('/')) u += '/'
+
+    // If password left blank and credentials already exist, delegate check to CLI (DPAPI-aware)
+    if (!password) {
+      const { stateRoot, configDir } = this.resolveCrConfigDir()
+      if (fs.existsSync(path.join(configDir, 'webdav_credentials.json'))) {
+        const cliRes = await this.runCrCliAuthStatus(stateRoot, 'webdav')
+        if (cliRes?.ok) return { success: true, msg: '已保存的加密凭据验证通过' }
+      }
+      return { success: false, msg: '请输入 WebDAV 密码 / 坚果云 16 位应用密码' }
+    }
+
+    const target = u.toLowerCase().endsWith('/cloudredirect/') ? u : `${u}CloudRedirect/`
+    const authHeader = username
+      ? 'Basic ' + Buffer.from(`${username}:${password}`, 'utf8').toString('base64')
+      : ''
+
+    const reqOnce = async (method: string) => {
+      return await axios.request({
+        method: method as any,
+        url: target,
+        timeout: 15000,
+        validateStatus: () => true,
+        headers: {
+          ...(authHeader ? { Authorization: authHeader } : {}),
+          ...(method === 'PROPFIND' ? { Depth: '0' } : {})
+        }
+      })
+    }
+
+    try {
+      const r = await reqOnce('PROPFIND')
+      if (r.status === 401 || r.status === 403) {
+        if (u.toLowerCase().includes('jianguoyun.com')) {
+          return {
+            success: false,
+            msg: '坚果云鉴权失败（401）：请填写坚果云「客户端 → 账号设置 → 第三方应用管理」里生成的 16 位应用密码，不能填登录密码'
+          }
+        }
+        return { success: false, msg: `账号或应用密码不正确（HTTP ${r.status}）` }
+      }
+      if (r.status === 207 || r.status === 200) {
+        return { success: true, msg: '连接与目录权限验证通过' }
+      }
+      if (r.status === 404) {
+        const mk = await reqOnce('MKCOL')
+        if ([200, 201, 204, 405].includes(mk.status)) {
+          return { success: true, msg: '连接通过，已自动创建 CloudRedirect 同步目录' }
+        }
+        if (mk.status === 401 || mk.status === 403) {
+          return { success: false, msg: `无目录写入权限（HTTP ${mk.status}），请确认应用密码权限` }
+        }
+        return { success: false, msg: `创建远端目录返回异常状态码 HTTP ${mk.status}` }
+      }
+      return { success: false, msg: `服务器返回异常状态码 HTTP ${r.status}` }
+    } catch (e: any) {
+      return { success: false, msg: `无法连接到服务器：${e?.message || '网络异常'}` }
+    }
+  }
+
+  static async saveAutoWebDavProvider(input: {
+    url: string
+    username: string
+    password: string
+  }): Promise<{ success: boolean; msg?: string; needsReauthForTcSync?: boolean; steamRunning?: boolean }> {
+    let url = String(input?.url || '').trim()
+    const username = String(input?.username || '').trim()
+    const password = String(input?.password || '').trim()
+    if (!url) return { success: false, msg: '服务器地址不能为空' }
+    if (!url.endsWith('/')) url += '/'
+
+    const { stateRoot, configDir } = this.resolveCrConfigDir()
+    const credPath = path.join(configDir, 'webdav_credentials.json')
+    const cfg = this.readCrConfigJson(configDir)
+    const uid = this.getCurrentTcUserId()
+    const prevCache = this.readUserProviderCache(uid, 'webdav')
+
+    let cachedCredJson = ''
+    let needsReauthForTcSync = false
+
+    const canReuseDiskOrCache =
+      !password &&
+      String(cfg.webdav_url || '') === url &&
+      String(cfg.webdav_user || '') === username &&
+      (fs.existsSync(credPath) || Boolean(prevCache?.cred_json))
+
+    if (!canReuseDiskOrCache && !password && prevCache?.cred_json) {
+      // Allow seamless switching back to cached WebDAV if URL/user matches cached entry even after using OneDrive/Folder
+      try {
+        const parsed = JSON.parse(prevCache.cred_json)
+        if (String(parsed.url || '') === url && String(parsed.username || '') === username && parsed.password) {
+          const testRes = await this.testAutoWebDav({ url, username, password: String(parsed.password) })
+          if (!testRes.success) return { success: false, msg: testRes.msg }
+          cachedCredJson = prevCache.cred_json
+          this.atomicWriteUtf8(credPath, cachedCredJson)
+        }
+      } catch {}
+    }
+
+    if (!cachedCredJson) {
+      if (!canReuseDiskOrCache) {
+        const testRes = await this.testAutoWebDav({ url, username, password })
+        if (!testRes.success) return { success: false, msg: testRes.msg }
+
+        cachedCredJson = JSON.stringify({ url, username, password, auth: 'basic' }, null, 2)
+        this.atomicWriteUtf8(credPath, cachedCredJson)
+      } else {
+        // Reusing saved DPAPI credentials or cached entry on unchanged URL/user
+        if (prevCache?.cred_json) {
+          cachedCredJson = prevCache.cred_json
+          if (!fs.existsSync(credPath)) {
+            this.atomicWriteUtf8(credPath, cachedCredJson)
+          }
+          try {
+            const parsed = JSON.parse(cachedCredJson)
+            if (parsed.password) {
+              const testRes = await this.testAutoWebDav({ url, username, password: String(parsed.password) })
+              if (!testRes.success) return { success: false, msg: testRes.msg }
+            }
+          } catch {}
+        } else {
+          // Legacy DPAPI-only credPath without plaintext cache: validate via CLI
+          const cliCheck = await this.runCrCliAuthStatus(stateRoot, 'webdav')
+          if (cliCheck && !cliCheck.ok) {
+            return { success: false, msg: cliCheck.error || '已保存的加密凭据验证未通过，请重新输入密码' }
+          }
+          needsReauthForTcSync = Boolean(uid)
+        }
+      }
+    }
+
+    cfg.cloud_redirect = true
+    cfg.provider = 'webdav'
+    cfg.webdav_url = url
+    cfg.webdav_user = username
+    cfg.token_paths = { ...(cfg.token_paths || {}), webdav: credPath }
+    this.writeCrConfigJson(configDir, cfg)
+
+    // Immediately trigger C++ CLI once if present so plaintext JSON upgrades in-place to Windows DPAPI
+    await this.runCrCliAuthStatus(stateRoot, 'webdav')
+
+    if (cachedCredJson) {
+      this.recordLocalLogicalProfile(configDir, 'webdav', '', 'webdav_credentials.json', cachedCredJson)
+    } else {
+      const meta = this.readSyncMeta(configDir)
+      meta.locally_disabled = false
+      if (uid) meta.owner_uid = uid
+      this.saveSyncMeta(configDir, meta)
+    }
+
+    return {
+      success: true,
+      needsReauthForTcSync,
+      steamRunning: WinNative.isProcessRunning('steam.exe')
+    }
+  }
+
+  static cancelAutoOneDriveAuth(): void {
+    if (this.activeOAuthAbort) {
+      try { this.activeOAuthAbort() } catch {}
+      this.activeOAuthAbort = null
+    }
+    if (this.activeOAuthServer) {
+      try { this.activeOAuthServer.close() } catch {}
+      this.activeOAuthServer = null
+    }
+  }
+
+  static async authorizeAutoOneDrive(): Promise<{ success: boolean; msg?: string; steamRunning?: boolean }> {
+    // Clean up any dangling listener on port 53682 first to prevent EADDRINUSE deadlock
+    this.cancelAutoOneDriveAuth()
+
+    const state = crypto.randomBytes(16).toString('hex')
+
+    let code: string
+    try {
+      code = await new Promise<string>((resolve, reject) => {
+        let settled = false
+        const finish = (err?: Error, authCode?: string) => {
+          if (settled) return
+          settled = true
+          clearTimeout(timer)
+          this.activeOAuthAbort = null
+          if (this.activeOAuthServer) {
+            try { this.activeOAuthServer.close() } catch {}
+            this.activeOAuthServer = null
+          }
+          if (err) reject(err)
+          else resolve(authCode || '')
+        }
+
+        const timer = setTimeout(() => {
+          finish(new Error('等待浏览器登录超时（3 分钟），请重试'))
+        }, 180000)
+
+        this.activeOAuthAbort = () => finish(new Error('已取消 OneDrive 授权'))
+
+        const srv = http.createServer((req, res) => {
+          try {
+            const reqUrl = new URL(req.url || '/', this.ONEDRIVE_REDIRECT_URI)
+            const errParam = reqUrl.searchParams.get('error')
+            if (errParam) {
+              res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+              res.end('<html><body style="background:#0e1117;color:#e6edf3;font-family:sans-serif;text-align:center;padding:60px;"><h2>授权未完成</h2><p>可关闭此页面并返回 TitanCore 重试。</p></body></html>')
+              finish(new Error(`微软授权未完成：${errParam}`))
+              return
+            }
+            if (reqUrl.searchParams.get('state') !== state) {
+              res.writeHead(400)
+              res.end('Invalid state')
+              return
+            }
+            const gotCode = reqUrl.searchParams.get('code') || ''
+            if (!gotCode) {
+              res.writeHead(400)
+              res.end('Missing code')
+              return
+            }
+            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+            res.end('<html><body style="background:#0e1117;color:#e6edf3;font-family:Microsoft YaHei,sans-serif;text-align:center;padding:64px;"><div style="max-width:420px;margin:0 auto;padding:32px;border:1px solid #262d38;border-radius:16px;background:#161b22;"><div style="font-size:42px;color:#10b981;margin-bottom:10px;">✓</div><h2>OneDrive 授权成功</h2><p style="color:#8b949e;">请关闭此网页，返回 TitanCore 客户端。</p></div></body></html>')
+            finish(undefined, gotCode)
+          } catch (e: any) {
+            finish(e)
+          }
+        })
+
+        srv.on('error', (err: any) => {
+          if (err?.code === 'EADDRINUSE') {
+            finish(new Error('本地回调端口 53682 被其他程序占用，请关闭其他 rclone/OneDrive 授权工具后重试'))
+          } else {
+            finish(err)
+          }
+        })
+
+        this.activeOAuthServer = srv
+        srv.listen(53682, '127.0.0.1', () => {
+          const params = new URLSearchParams({
+            client_id: this.ONEDRIVE_CLIENT_ID,
+            response_type: 'code',
+            redirect_uri: this.ONEDRIVE_REDIRECT_URI,
+            scope: this.ONEDRIVE_SCOPE,
+            state,
+            prompt: 'select_account'
+          })
+          shell.openExternal(`${this.ONEDRIVE_AUTH_URL}?${params.toString()}`).catch((e) => finish(e))
+        })
+      })
+    } catch (e: any) {
+      return { success: false, msg: e?.message || 'OneDrive 授权已取消' }
+    }
+
+    try {
+      const form = new URLSearchParams({
+        client_id: this.ONEDRIVE_CLIENT_ID,
+        client_secret: this.ONEDRIVE_CLIENT_SECRET,
+        code,
+        redirect_uri: this.ONEDRIVE_REDIRECT_URI,
+        grant_type: 'authorization_code',
+        scope: this.ONEDRIVE_SCOPE
+      })
+      const tokenRes = await axios.post(this.ONEDRIVE_TOKEN_URL, form.toString(), {
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        timeout: 25000
+      })
+      const tok = tokenRes.data
+      if (!tok?.refresh_token || !tok?.access_token) {
+        return { success: false, msg: '未获取到有效的 OneDrive refresh_token' }
+      }
+
+      const { stateRoot, configDir } = this.resolveCrConfigDir()
+      const credPath = path.join(configDir, 'onedrive_tokens.json')
+      const tokenPayload = JSON.stringify(
+        {
+          access_token: tok.access_token,
+          refresh_token: tok.refresh_token,
+          expires_at: Math.floor(Date.now() / 1000) + Number(tok.expires_in || 3600)
+        },
+        null,
+        2
+      )
+      this.atomicWriteUtf8(credPath, tokenPayload)
+
+      const cfg = this.readCrConfigJson(configDir)
+      cfg.cloud_redirect = true
+      cfg.provider = 'onedrive'
+      cfg.token_paths = { ...(cfg.token_paths || {}), onedrive: credPath }
+      this.writeCrConfigJson(configDir, cfg)
+
+      // Trigger C++ CLI once so plaintext JSON upgrades in-place to Windows DPAPI
+      await this.runCrCliAuthStatus(stateRoot, 'onedrive')
+
+      this.recordLocalLogicalProfile(configDir, 'onedrive', '', 'onedrive_tokens.json', tokenPayload)
+
+      return { success: true, steamRunning: WinNative.isProcessRunning('steam.exe') }
+    } catch (e: any) {
+      return { success: false, msg: `换取 OneDrive 令牌失败：${e?.message || '网络超时（若直连缓慢可改用同步文件夹模式）'}` }
+    }
+  }
+
+  static async disableAutoCloudProvider(): Promise<{ success: boolean; steamRunning: boolean }> {
+    const { configDir } = this.resolveCrConfigDir()
+    const cfg = this.readCrConfigJson(configDir)
+    cfg.cloud_redirect = true
+    cfg.provider = 'local'
+    this.writeCrConfigJson(configDir, cfg)
+
+    const meta = this.readSyncMeta(configDir)
+    meta.locally_disabled = true
+    meta.updated_at = Math.floor(Date.now() / 1000)
+    this.saveSyncMeta(configDir, meta)
+
+    return { success: true, steamRunning: WinNative.isProcessRunning('steam.exe') }
+  }
+
+  private static hasLocalCrStorageAccounts(configDir: string): boolean {
+    try {
+      const storageDir = path.join(configDir, 'storage')
+      if (!fs.existsSync(storageDir)) return false
+      return fs.readdirSync(storageDir, { withFileTypes: true }).some(e => e.isDirectory() && /^\d+$/.test(e.name))
+    } catch {
+      return false
+    }
+  }
+
+  static async verifyAutoCloudLive(): Promise<{
+    success: boolean
+    code: 'NOT_ENABLED' | 'FOLDER_MISSING' | 'FOLDER_OK' | 'FOLDER_ERR' | 'CLI_MISSING' | 'LIVE_OK' | 'LIVE_OK_FRESH_PC' | 'LIVE_FAIL'
+    remoteAppCount?: number
+    params?: Record<string, string | number>
+    msg: string
+  }> {
+    const { stateRoot, configDir } = this.resolveCrConfigDir()
+    const cfg = this.readCrConfigJson(configDir)
+    const provider = String(cfg.provider || 'local').toLowerCase().trim()
+
+    if (!provider || provider === 'local' || provider === 'none') {
+      return { success: false, code: 'NOT_ENABLED', msg: '当前处于纯本地隔离模式，尚未启用远端网盘' }
+    }
+    if (provider === 'folder') {
+      const syncPath = String(cfg.sync_path || '').trim()
+      if (!syncPath || !fs.existsSync(syncPath)) {
+        return { success: false, code: 'FOLDER_MISSING', params: { path: syncPath || '-' }, msg: `同步目录不存在或无法访问：${syncPath || '(未设置)'}` }
+      }
+      try {
+        const probe = path.join(syncPath, `.tc_probe_${Date.now()}`)
+        fs.writeFileSync(probe, 'ok')
+        fs.unlinkSync(probe)
+        return { success: true, code: 'FOLDER_OK', params: { path: syncPath }, msg: `本机同步目录读写正常：${syncPath}` }
+      } catch (e: any) {
+        return { success: false, code: 'FOLDER_ERR', params: { detail: e?.message || '' }, msg: `同步目录无法写入：${e?.message || '权限不足'}` }
+      }
+    }
+
+    const cliPath = this.ensureCrCliReady(stateRoot)
+    const verifyFreshPcDirectly = async (): Promise<{
+      success: boolean
+      code: 'LIVE_OK_FRESH_PC' | 'LIVE_FAIL'
+      remoteAppCount?: number
+      params?: Record<string, string | number>
+      msg: string
+    }> => {
+      if (provider === 'webdav' || provider === 'dav') {
+        const uid = this.getCurrentTcUserId()
+        const cached = this.readUserProviderCache(uid, 'webdav')
+        if (cached?.cred_json) {
+          try {
+            const p = JSON.parse(cached.cred_json)
+            if (p.url && p.password) {
+              const testRes = await this.testAutoWebDav({
+                url: String(p.url),
+                username: String(p.username || ''),
+                password: String(p.password)
+              })
+              if (testRes.success) {
+                return {
+                  success: true,
+                  code: 'LIVE_OK_FRESH_PC',
+                  remoteAppCount: 0,
+                  msg: 'WebDAV 远端连接与读写权限正常！本机尚无 Steam 存档缓存，后续直接开玩游戏即可自动同步。'
+                }
+              }
+              return {
+                success: false,
+                code: 'LIVE_FAIL',
+                params: { detail: testRes.msg },
+                msg: testRes.msg
+              }
+            }
+          } catch {}
+        }
+      }
+      if (fs.existsSync(cliPath)) {
+        const authRes = await this.runCrCliAuthStatus(stateRoot, provider)
+        if (authRes?.ok) {
+          return {
+            success: true,
+            code: 'LIVE_OK_FRESH_PC',
+            remoteAppCount: 0,
+            msg: '云端账号授权与配置就绪！本机尚无 Steam 存档缓存，后续直接启动游戏即可自动拉取/上传。'
+          }
+        }
+        return {
+          success: false,
+          code: 'LIVE_FAIL',
+          params: { detail: authRes?.error || 'AUTH_FAILED' },
+          msg: `云端鉴权未通过：${authRes?.error || '请重新授权或检查网络代理'}`
+        }
+      }
+      return {
+        success: false,
+        code: 'LIVE_FAIL',
+        params: { detail: 'CLI_MISSING' },
+        msg: `未在 ${stateRoot} 下找到 cloud_redirect_cli.exe 诊断工具，请先点一次设置页环境修复更新工具包`
+      }
+    }
+
+    // 新电脑或重装未玩游戏时，storage/ 尚空：直接跳过 scan-all（避免 C++ 报 No accounts），做实盘握手校验
+    if (!this.hasLocalCrStorageAccounts(configDir)) {
+      return await verifyFreshPcDirectly()
+    }
+
+    if (!fs.existsSync(cliPath)) {
+      return { success: false, code: 'CLI_MISSING', params: { root: stateRoot }, msg: `未在 ${stateRoot} 下找到 cloud_redirect_cli.exe 诊断工具，请先点一次设置页环境修复更新工具包` }
+    }
+
+    return await new Promise((resolve) => {
+      execFile(
+        cliPath,
+        ['scan-all', provider],
+        {
+          cwd: stateRoot,
+          timeout: 25000,
+          windowsHide: true,
+          env: { ...process.env, CR_STATE_DIR: stateRoot }
+        },
+        async (err, stdout, stderr) => {
+          try {
+            const lines = String(stdout || '').trim().split(/\r?\n/)
+            for (let i = lines.length - 1; i >= 0; i--) {
+              const line = lines[i].trim()
+              if (line.startsWith('{') && line.endsWith('}')) {
+                const j = JSON.parse(line)
+                if (j.success) {
+                  const cnt = Array.isArray(j.apps) ? j.apps.length : 0
+                  resolve({
+                    success: true,
+                    code: 'LIVE_OK',
+                    remoteAppCount: cnt,
+                    params: { count: cnt },
+                    msg: `已与云端实时握手成功！当前网盘中已存有 ${cnt} 款 Steam 游戏云存档记录。后续直接开关游戏即可自动同步。`
+                  })
+                  return
+                }
+                if (String(j.error || '').includes('No accounts found')) {
+                  resolve(await verifyFreshPcDirectly())
+                  return
+                }
+                resolve({ success: false, code: 'LIVE_FAIL', params: { detail: j.error || '' }, msg: j.error || '云端返回未就绪状态' })
+                return
+              }
+            }
+          } catch {}
+          const detail = String(stderr || stdout || err?.message || 'TIMEOUT').trim()
+          resolve({
+            success: false,
+            code: 'LIVE_FAIL',
+            params: { detail },
+            msg: `云端连接失败：${detail}`
+          })
+        }
+      )
+    })
+  }
+
+  // ================= Phase 2B: TC 账号换机免重配（动态一次性 RSA-2048 信封同步） =================
+
+  private static readSyncMeta(configDir: string): {
+    config_hash: string
+    revision: number
+    updated_at: number
+    tc_cloud_sync_enabled: boolean
+    owner_uid: string
+    locally_disabled: boolean
+  } {
+    const def = {
+      config_hash: '',
+      revision: 0,
+      updated_at: 0,
+      tc_cloud_sync_enabled: true,
+      owner_uid: '',
+      locally_disabled: false
+    }
+    try {
+      const p = path.join(configDir, 'sync_meta.json')
+      if (fs.existsSync(p)) {
+        const parsed = JSON.parse(fs.readFileSync(p, 'utf8'))
+        if (parsed && typeof parsed === 'object') {
+          return {
+            config_hash: String(parsed.config_hash || ''),
+            revision: Number(parsed.revision || 0),
+            updated_at: Number(parsed.updated_at || 0),
+            tc_cloud_sync_enabled: parsed.tc_cloud_sync_enabled !== false,
+            owner_uid: String(parsed.owner_uid || ''),
+            locally_disabled: Boolean(parsed.locally_disabled)
+          }
+        }
+      }
+    } catch {}
+    return def
+  }
+
+  private static saveSyncMeta(
+    configDir: string,
+    meta: {
+      config_hash: string
+      revision: number
+      updated_at: number
+      tc_cloud_sync_enabled: boolean
+      owner_uid?: string
+      locally_disabled?: boolean
+    }
+  ): void {
+    const p = path.join(configDir, 'sync_meta.json')
+    this.atomicWriteUtf8(
+      p,
+      JSON.stringify(
+        {
+          config_hash: meta.config_hash,
+          revision: meta.revision,
+          updated_at: meta.updated_at,
+          tc_cloud_sync_enabled: meta.tc_cloud_sync_enabled,
+          owner_uid: meta.owner_uid || '',
+          locally_disabled: Boolean(meta.locally_disabled)
+        },
+        null,
+        2
+      )
+    )
+  }
+
+  private static computeLogicalConfigHash(provider: string, syncPath: string, credJson: string): string {
+    const h = crypto.createHash('sha256')
+    h.update(Buffer.from(String(provider || '').toLowerCase().trim(), 'utf8'))
+    h.update(Buffer.from([0]))
+    h.update(Buffer.from(String(syncPath || '').trim(), 'utf8'))
+    h.update(Buffer.from([0]))
+    h.update(Buffer.from(String(credJson || ''), 'utf8'))
+    return h.digest('hex')
+  }
+
+  private static recordLocalLogicalProfile(
+    configDir: string,
+    provider: string,
+    syncPath: string,
+    credFile: string,
+    credJson: string
+  ): void {
+    const normProvider = provider === 'dav' ? 'webdav' : String(provider || '').toLowerCase().trim()
+    const uid = this.getCurrentTcUserId()
+    this.writeUserProviderCache(uid, {
+      provider: normProvider,
+      sync_path: syncPath,
+      cred_file: credFile,
+      cred_json: credJson
+    })
+    const hash = this.computeLogicalConfigHash(normProvider, syncPath, credJson)
+    const meta = this.readSyncMeta(configDir)
+    const ownerChanged = Boolean(uid && meta.owner_uid !== uid)
+    if (meta.config_hash !== hash || meta.revision < 1 || meta.locally_disabled || ownerChanged) {
+      meta.config_hash = hash
+      meta.revision = Math.max(1, meta.revision + 1)
+      meta.updated_at = Math.floor(Date.now() / 1000)
+      meta.locally_disabled = false
+      if (uid) meta.owner_uid = uid
+      this.saveSyncMeta(configDir, meta)
+    }
+  }
+
+  private static async callSyncProfileApi(body: Record<string, any>): Promise<any> {
+    const serverUrl = getServerUrl().replace(/\/+$/, '')
+    const token = getAuthToken()
+    if (!serverUrl || !token) {
+      throw new Error('UNLINKED')
+    }
+    const res = await titanFetch(`${serverUrl}/titan/sync_profile.php`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Titan-Token': token
+      },
+      body: JSON.stringify(body),
+      timeout: 15000
+    })
+    const wrapper = await res.json().catch(() => null)
+    if (!wrapper || typeof wrapper !== 'object') {
+      throw new Error(`HTTP_${res.status || 0}`)
+    }
+    if (res.status !== 200 || wrapper.code !== 200) {
+      throw new Error(String(wrapper.msg || `HTTP_${res.status}`))
+    }
+    return wrapper.data || {}
+  }
+
+  static async pushProfileToTcCloud(forceBumpAboveRev?: number) {
+    const { configDir } = this.resolveCrConfigDir()
+    const cfg = this.readCrConfigJson(configDir)
+    const rawProvider = String(cfg.provider || 'local').toLowerCase().trim()
+    const provider = rawProvider === 'dav' ? 'webdav' : rawProvider
+    if (!provider || provider === 'local' || provider === 'none') {
+      throw new Error('当前为纯本地模式，无远端网盘配置可托管')
+    }
+    const uid = this.getCurrentTcUserId()
+    const syncPath = String(cfg.sync_path || '')
+    let credFile = ''
+    let credJson = ''
+    if (provider !== 'folder') {
+      const cache = this.readUserProviderCache(uid, provider)
+      if (!cache || !cache.cred_json) {
+        throw new Error('当前电脑的网盘凭据处于旧版 DPAPI 锁定状态或归属其他账号，请重新点一次授权/保存密码后再推送')
+      }
+      credFile = String(cache.cred_file || (provider === 'onedrive' ? 'onedrive_tokens.json' : 'webdav_credentials.json'))
+      credJson = String(cache.cred_json || '')
+    }
+
+    const hash = this.computeLogicalConfigHash(provider, syncPath, credJson)
+    const meta = this.readSyncMeta(configDir)
+    let targetRev = meta.revision
+    if (forceBumpAboveRev !== undefined && forceBumpAboveRev >= targetRev) {
+      targetRev = forceBumpAboveRev + 1
+    } else if (targetRev < 1) {
+      targetRev = 1
+    }
+
+    const profileJson = JSON.stringify({
+      version: 1,
+      provider,
+      sync_path: syncPath,
+      cred_file: credFile,
+      cred_json: credJson
+    })
+    const data = await this.callSyncProfileApi({
+      action: 'push',
+      profile_json: profileJson,
+      config_hash: hash,
+      revision: targetRev
+    })
+
+    // Persist local sync_meta ONLY after remote server confirms 200 OK
+    const confirmedRev = Number(data.revision || targetRev)
+    const confirmedTs = Number(data.updated_at || Math.floor(Date.now() / 1000))
+    const confirmedUid = uid || String(data.user_id || meta.owner_uid || '')
+    meta.config_hash = String(data.config_hash || hash)
+    meta.revision = confirmedRev
+    meta.updated_at = confirmedTs
+    meta.locally_disabled = false
+    if (confirmedUid) meta.owner_uid = confirmedUid
+    this.saveSyncMeta(configDir, meta)
+
+    return {
+      config_hash: meta.config_hash,
+      revision: confirmedRev,
+      updated_at: confirmedTs
+    }
+  }
+
+  static async pullProfileFromTcCloud() {
+    const { stateRoot, configDir } = this.resolveCrConfigDir()
+    const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' }
+    })
+
+    const data = await this.callSyncProfileApi({
+      action: 'pull',
+      client_pub_pem: publicKey
+    })
+    if (!data?.exists) {
+      return { exists: false as const }
+    }
+
+    const encKey = Buffer.from(String(data.enc_key || ''), 'base64')
+    const iv = Buffer.from(String(data.iv || ''), 'base64')
+    const tag = Buffer.from(String(data.tag || ''), 'base64')
+    const ct = Buffer.from(String(data.ciphertext || ''), 'base64')
+
+    const aesKey = crypto.privateDecrypt(
+      {
+        key: privateKey,
+        padding: crypto.constants.RSA_PKCS1_OAEP_PADDING,
+        oaepHash: 'sha1'
+      },
+      encKey
+    )
+    let plainBuf: Buffer
+    try {
+      const decipher = crypto.createDecipheriv('aes-256-gcm', aesKey, iv)
+      decipher.setAAD(Buffer.from(`TitanSaveSync-v1:${Number(data.user_id || 0)}`, 'utf8'))
+      decipher.setAuthTag(tag)
+      plainBuf = Buffer.concat([decipher.update(ct), decipher.final()])
+    } finally {
+      aesKey.fill(0)
+    }
+
+    let bundle: any
+    try {
+      bundle = JSON.parse(plainBuf.toString('utf8'))
+    } finally {
+      plainBuf.fill(0)
+    }
+
+    const rawProvider = String(bundle?.provider || '').toLowerCase().trim()
+    const provider = rawProvider === 'dav' ? 'webdav' : rawProvider
+    const syncPath = String(bundle?.sync_path || '')
+    const credFile = String(bundle?.cred_file || '')
+    const credJson = String(bundle?.cred_json || '')
+    if (!provider) {
+      throw new Error('云端配置缺少 provider 字段')
+    }
+
+    const cfg = this.readCrConfigJson(configDir)
+    cfg.cloud_redirect = true
+    cfg.provider = provider
+    if (syncPath) {
+      cfg.sync_path = syncPath
+    }
+    if (credFile && credJson) {
+      const credPath = path.join(configDir, credFile)
+      this.atomicWriteUtf8(credPath, credJson)
+      cfg.token_paths = { ...(cfg.token_paths || {}), [provider]: credPath }
+      if (provider === 'webdav') {
+        try {
+          const parsed = JSON.parse(credJson)
+          if (parsed.url) cfg.webdav_url = String(parsed.url)
+          if (parsed.username) cfg.webdav_user = String(parsed.username)
+        } catch {}
+      }
+    }
+    this.writeCrConfigJson(configDir, cfg)
+
+    if (credFile && credJson) {
+      await this.runCrCliAuthStatus(stateRoot, provider)
+    }
+
+    const ownerUid = this.getCurrentTcUserId() || String(data.user_id || '')
+    this.writeUserProviderCache(ownerUid, {
+      provider,
+      sync_path: syncPath,
+      cred_file: credFile,
+      cred_json: credJson
+    })
+
+    const cloudHash = String(data.config_hash || this.computeLogicalConfigHash(provider, syncPath, credJson))
+    const cloudRev = Number(data.revision || 1)
+    const meta = this.readSyncMeta(configDir)
+    meta.config_hash = cloudHash
+    meta.revision = cloudRev
+    meta.updated_at = Math.floor(Date.now() / 1000)
+    meta.locally_disabled = false
+    if (ownerUid) meta.owner_uid = ownerUid
+    this.saveSyncMeta(configDir, meta)
+
+    return {
+      exists: true as const,
+      config_hash: cloudHash,
+      revision: cloudRev,
+      steamRunning: WinNative.isProcessRunning('steam.exe')
+    }
+  }
+
+  static reconcileTcCloudProfile(): Promise<{
+    linked: boolean
+    enabled: boolean
+    status:
+      | 'unlinked'
+      | 'disabled'
+      | 'locally_disabled'
+      | 'other_account_local'
+      | 'in_sync'
+      | 'auto_restored'
+      | 'pushed'
+      | 'conflict'
+      | 'local_empty'
+      | 'needs_reauth'
+      | 'offline'
+    message: string
+    errorDetail?: string
+    localRevision: number
+    cloudExists: boolean
+    cloudRevision: number
+    cloudUpdatedAt: number
+    steamRunning?: boolean
+  }> {
+    if (this.reconcileInFlight) {
+      return this.reconcileInFlight
+    }
+    const p = this.doReconcileTcCloudProfile().finally(() => {
+      if (this.reconcileInFlight === p) {
+        this.reconcileInFlight = null
+      }
+    })
+    this.reconcileInFlight = p
+    return p
+  }
+
+  private static async doReconcileTcCloudProfile() {
+    const { configDir } = this.resolveCrConfigDir()
+    const meta = this.readSyncMeta(configDir)
+    const cfg = this.readCrConfigJson(configDir)
+    const rawProvider = String(cfg.provider || 'local').toLowerCase().trim()
+    const provider = rawProvider === 'dav' ? 'webdav' : rawProvider
+    const serverUrl = getServerUrl()
+    const token = getAuthToken()
+
+    const base = {
+      linked: Boolean(serverUrl && token),
+      enabled: meta.tc_cloud_sync_enabled,
+      localRevision: meta.revision,
+      cloudExists: false,
+      cloudRevision: 0,
+      cloudUpdatedAt: 0
+    }
+
+    if (!base.linked) {
+      return { ...base, status: 'unlinked' as const, message: '未登录 TitanCore 账号（不影响本地及网盘正常运行）' }
+    }
+    if (!meta.tc_cloud_sync_enabled) {
+      return { ...base, status: 'disabled' as const, message: '已关闭 TC 账号换机配置同步' }
+    }
+
+    let cloudHash = ''
+    let cloudUserId = ''
+    try {
+      const cloudMeta = await this.callSyncProfileApi({ action: 'meta' })
+      base.cloudExists = Boolean(cloudMeta?.exists)
+      base.cloudRevision = Number(cloudMeta?.revision || 0)
+      base.cloudUpdatedAt = Number(cloudMeta?.updated_at || 0)
+      cloudHash = String(cloudMeta?.config_hash || '').toLowerCase()
+      if (cloudMeta?.user_id) cloudUserId = String(cloudMeta.user_id)
+    } catch (e: any) {
+      const detail = String(e?.message || '')
+      return {
+        ...base,
+        status: 'offline' as const,
+        errorDetail: detail,
+        message: `暂无法连接 TC 云配置服务（${detail || '网络异常'}）`
+      }
+    }
+
+    const currentUid = this.getCurrentTcUserId() || cloudUserId
+    const credFileMap: Record<string, string> = {
+      webdav: 'webdav_credentials.json',
+      onedrive: 'onedrive_tokens.json'
+    }
+    const localHasRemote =
+      provider !== '' &&
+      provider !== 'local' &&
+      provider !== 'none' &&
+      (provider === 'folder'
+        ? Boolean(cfg.sync_path)
+        : Boolean(credFileMap[provider] && fs.existsSync(path.join(configDir, credFileMap[provider]))))
+
+    // Guard 1: User intentionally clicked "停用" locally -> never silently re-enable from cloud!
+    if (!localHasRemote && meta.locally_disabled) {
+      return {
+        ...base,
+        status: 'locally_disabled' as const,
+        message: base.cloudExists
+          ? '本机已手动停用网盘托管（保留纯本地模式；如需重新托管可点右侧“恢复云端”或重新配置）'
+          : '本机已手动停用自有网盘托管'
+      }
+    }
+
+    // Guard 2: Cross-account local drive isolation -> never push Account A's drive credentials into Account B's cloud!
+    if (localHasRemote && meta.owner_uid && currentUid && meta.owner_uid !== currentUid) {
+      return {
+        ...base,
+        status: 'other_account_local' as const,
+        message: base.cloudExists
+          ? '检测到本机网盘配置属于其他 TC 账号（已安全隔离）。可点击“拉取云端”恢复当前账号自己的网盘配置'
+          : '检测到本机网盘配置属于其他 TC 账号，已安全隔离，不会串推到当前账号。请在本机重新绑定或授权你的网盘'
+      }
+    }
+
+    // Case 1: New PC (local unconfigured & not intentionally disabled) & cloud has encrypted profile -> auto pull via ephemeral RSA!
+    if (!localHasRemote && base.cloudExists) {
+      try {
+        const pulled = await this.pullProfileFromTcCloud()
+        if (pulled.exists) {
+          Logger.info?.('CloudSaveService', `已通过动态一次性信封自动恢复 TC 云端网盘配置 (rev=${pulled.revision})`)
+          return {
+            ...base,
+            localRevision: pulled.revision,
+            status: 'auto_restored' as const,
+            steamRunning: pulled.steamRunning,
+            message: '已自动恢复你在 TC 账号加密托管的网盘配置（换机免重配）'
+          }
+        }
+      } catch (e: any) {
+        const detail = String(e?.message || e || '')
+        return {
+          ...base,
+          status: 'offline' as const,
+          errorDetail: detail,
+          message: `自动恢复云端配置失败：${detail}`
+        }
+      }
+    }
+
+    // Case 2: Both unconfigured
+    if (!localHasRemote && !base.cloudExists) {
+      return { ...base, status: 'local_empty' as const, message: '已连接 TC 账号，配好网盘后将自动加密托管，换电脑登录即恢复' }
+    }
+
+    // Case 3: Folder provider created externally before sync_meta existed -> synthesize logical cache
+    let localHash = meta.config_hash
+    if (provider === 'folder' && !localHash) {
+      const sp = String(cfg.sync_path || '')
+      this.recordLocalLogicalProfile(configDir, 'folder', sp, '', '')
+      const updated = this.readSyncMeta(configDir)
+      localHash = updated.config_hash
+      base.localRevision = updated.revision
+    } else if (!meta.owner_uid && currentUid) {
+      // Backfill owner_uid for legacy pre-isolation single-user profile
+      meta.owner_uid = currentUid
+      this.saveSyncMeta(configDir, meta)
+    }
+
+    // Case 4: Exact SHA match -> zero downloads, zero overwrites!
+    if (base.cloudExists && localHash && cloudHash === localHash.toLowerCase()) {
+      return { ...base, status: 'in_sync' as const, message: `本机配置指纹与 TC 云端完全一致（v${base.localRevision}，私有设备免拉取）` }
+    }
+
+    // Check if local has readable plaintext cache under CURRENT user's namespace
+    const cache = this.readUserProviderCache(currentUid, provider)
+    const canPush = provider === 'folder' || Boolean(cache && cache.cred_json)
+
+    if (!canPush) {
+      if (base.cloudExists) {
+        return {
+          ...base,
+          status: 'conflict' as const,
+          message: '本机与 TC 云端均存在网盘配置且指纹不一致，请选择保留哪一端'
+        }
+      }
+      return {
+        ...base,
+        status: 'needs_reauth' as const,
+        message: '本机网盘在开启云托管前已绑定（已被 Windows 本机密钥锁定），点一次“重新授权 / 修改配置”即可自动推上 TC 云端'
+      }
+    }
+
+    // Case 5: Cloud empty or local revision strictly newer -> push local up
+    if (!base.cloudExists || base.localRevision > base.cloudRevision) {
+      try {
+        const pushed = await this.pushProfileToTcCloud()
+        return {
+          ...base,
+          cloudExists: true,
+          cloudRevision: pushed.revision,
+          cloudUpdatedAt: pushed.updated_at,
+          localRevision: pushed.revision,
+          status: 'pushed' as const,
+          message: `已加密同步本机网盘配置至 TC 云端（v${pushed.revision}）`
+        }
+      } catch (e: any) {
+        const detail = String(e?.message || e || '')
+        return {
+          ...base,
+          status: 'offline' as const,
+          errorDetail: detail,
+          message: `推送云端配置失败：${detail}`
+        }
+      }
+    }
+
+    // Case 6: Diverged with cloud revision >= local -> NEVER overwrite silently!
+    return {
+      ...base,
+      status: 'conflict' as const,
+      message: `检测到另一台设备更新了网盘配置（云端 v${base.cloudRevision} vs 本机 v${base.localRevision}），请选择保留哪一端`
+    }
+  }
+
+  static async setTcCloudSyncEnabled(enabled: boolean) {
+    const { configDir } = this.resolveCrConfigDir()
+    const meta = this.readSyncMeta(configDir)
+    meta.tc_cloud_sync_enabled = Boolean(enabled)
+    this.saveSyncMeta(configDir, meta)
+    return await this.reconcileTcCloudProfile()
+  }
+
+  static async deleteTcCloudProfile() {
+    await this.callSyncProfileApi({ action: 'delete' })
+    return await this.reconcileTcCloudProfile()
+  }
 }
 
 export function registerCloudSaveService() {
@@ -1713,4 +3364,58 @@ export function registerCloudSaveService() {
 
   ipcMain.removeHandler('cloudsave:migrate-cr')
   ipcMain.handle('cloudsave:migrate-cr', async () => CloudSaveService.migrateCrStorage())
+
+  // 自有网盘全自动同步配置通道（全部归属已放行的 cloudsave:* 命名空间）
+  ipcMain.removeHandler('cloudsave:auto-get-config')
+  ipcMain.handle('cloudsave:auto-get-config', async () => CloudSaveService.getAutoCloudConfig())
+
+  ipcMain.removeHandler('cloudsave:auto-pick-dir')
+  ipcMain.handle('cloudsave:auto-pick-dir', async () => CloudSaveService.pickAutoSyncDirectory())
+
+  ipcMain.removeHandler('cloudsave:auto-save-folder')
+  ipcMain.handle('cloudsave:auto-save-folder', async (_e, syncPath: string) => CloudSaveService.saveAutoFolderProvider(syncPath))
+
+  ipcMain.removeHandler('cloudsave:auto-test-webdav')
+  ipcMain.handle('cloudsave:auto-test-webdav', async (_e, input: { url: string; username: string; password: string }) => CloudSaveService.testAutoWebDav(input))
+
+  ipcMain.removeHandler('cloudsave:auto-save-webdav')
+  ipcMain.handle('cloudsave:auto-save-webdav', async (_e, input: { url: string; username: string; password: string }) => CloudSaveService.saveAutoWebDavProvider(input))
+
+  ipcMain.removeHandler('cloudsave:auto-auth-onedrive')
+  ipcMain.handle('cloudsave:auto-auth-onedrive', async () => CloudSaveService.authorizeAutoOneDrive())
+
+  ipcMain.removeHandler('cloudsave:auto-cancel-onedrive')
+  ipcMain.handle('cloudsave:auto-cancel-onedrive', async () => {
+    CloudSaveService.cancelAutoOneDriveAuth()
+    return { success: true }
+  })
+
+  ipcMain.removeHandler('cloudsave:auto-disable')
+  ipcMain.handle('cloudsave:auto-disable', async () => CloudSaveService.disableAutoCloudProvider())
+
+  ipcMain.removeHandler('cloudsave:auto-verify-live')
+  ipcMain.handle('cloudsave:auto-verify-live', async () => CloudSaveService.verifyAutoCloudLive())
+
+  ipcMain.removeHandler('cloudsave:tc-sync-reconcile')
+  ipcMain.handle('cloudsave:tc-sync-reconcile', async () => CloudSaveService.reconcileTcCloudProfile())
+
+  ipcMain.removeHandler('cloudsave:tc-sync-toggle')
+  ipcMain.handle('cloudsave:tc-sync-toggle', async (_e, enabled: boolean) => CloudSaveService.setTcCloudSyncEnabled(enabled))
+
+  ipcMain.removeHandler('cloudsave:tc-sync-push')
+  ipcMain.handle('cloudsave:tc-sync-push', async (_e, forceBumpAboveRev?: number) => {
+    const pushed = await CloudSaveService.pushProfileToTcCloud(forceBumpAboveRev)
+    const state = await CloudSaveService.reconcileTcCloudProfile()
+    return { ...state, pushed }
+  })
+
+  ipcMain.removeHandler('cloudsave:tc-sync-pull')
+  ipcMain.handle('cloudsave:tc-sync-pull', async () => {
+    const pulled = await CloudSaveService.pullProfileFromTcCloud()
+    const state = await CloudSaveService.reconcileTcCloudProfile()
+    return { ...state, pulledExists: pulled.exists, steamRunning: (pulled as any).steamRunning }
+  })
+
+  ipcMain.removeHandler('cloudsave:tc-sync-delete')
+  ipcMain.handle('cloudsave:tc-sync-delete', async () => CloudSaveService.deleteTcCloudProfile())
 }

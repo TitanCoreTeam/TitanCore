@@ -3,7 +3,7 @@
 <template>
   <div 
     ref="cardRootRef"
-    class="anime-card-root group relative w-full cursor-pointer select-none z-0 will-change-transform"
+    class="anime-card-root group relative w-full cursor-pointer select-none z-0 hover:z-20"
     @click="emit('action')"
     @mouseenter="handleMouseEnter"
     @mousemove="handleMouseMove"
@@ -198,11 +198,13 @@ const handleMouseMove = (e: MouseEvent) => {
   if (rafId) return
   rafId = requestAnimationFrame(() => {
     rafId = null
-    if (!cachedRect) return
+    if (!cachedRect || cachedRect.width <= 0 || cachedRect.height <= 0) return
     const centerX = cachedRect.width / 2
     const centerY = cachedRect.height / 2
-    rotateX.value = -((y - centerY) / centerY) * 2.5
-    rotateY.value = ((x - centerX) / centerX) * 2.5
+    const nx = Math.max(-1, Math.min(1, (x - centerX) / centerX))
+    const ny = Math.max(-1, Math.min(1, (y - centerY) / centerY))
+    rotateX.value = -ny * 2.5
+    rotateY.value = nx * 2.5
   })
 }
 

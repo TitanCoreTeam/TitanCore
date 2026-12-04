@@ -121,7 +121,7 @@ const statsTextClass = computed(() => {
 })
 
 const passCount = computed(() => props.results.filter(r => r.ok && !r.warning).length)
-const failCount = computed(() => props.results.filter(r => !r.ok).length)
+const failCount = computed(() => props.results.filter(r => !r.ok && !r.warning).length)
 
 const allOk = computed(() => props.results.length > 0 && props.results.every(r => r.ok || r.warning))
 

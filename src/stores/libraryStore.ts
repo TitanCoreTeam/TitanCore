@@ -40,11 +40,23 @@ const inferType = (id: string, rawType: string): LibraryItem['type'] => {
 export const useLibraryStore = defineStore('library', () => {
   const items = shallowRef<LibraryItem[]>([])
   const runningAppIds = ref<Set<string>>(new Set())
+  const runningTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
   const setAppRunning = (appId: string | number, running = true) => {
     const cleanId = String(appId).replace(/^steam_gate_/, '').trim()
+    const prevTimer = runningTimers.get(cleanId)
+    if (prevTimer) {
+      clearTimeout(prevTimer)
+      runningTimers.delete(cleanId)
+    }
     if (running) {
       runningAppIds.value.add(cleanId)
+      // 启动防抖提示：6 秒后自动恢复就绪态，避免退出游戏或启动异常后按钮永久卡死在“游戏中”
+      const timer = setTimeout(() => {
+        runningAppIds.value.delete(cleanId)
+        runningTimers.delete(cleanId)
+      }, 6000)
+      runningTimers.set(cleanId, timer)
     } else {
       runningAppIds.value.delete(cleanId)
     }

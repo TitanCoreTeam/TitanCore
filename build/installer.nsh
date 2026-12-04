@@ -51,58 +51,15 @@ Var tcDirAutoCorrected
     Pop $R0
 !macroend
 
-; 判断路径是否落入禁止目录（裸盘符根目录 / Program Files / Program Files (x86) / AppData\Local\Programs）；IN_VAR/OUT_VAR 不可传入 $R5/$R6
+; 判断路径是否落入禁止目录（裸盘符根目录 / Program Files / Program Files (x86) / AppData\Local\Programs）
 !macro TC_IS_FORBIDDEN_DIR IN_VAR OUT_VAR
-    Push $R5
-    Push $R6
-    StrCpy ${OUT_VAR} "0"
-    StrCpy $R6 "${IN_VAR}"
-    ${Do}
-        StrLen $R5 "$R6"
-        ${If} $R5 == 0
-            ${ExitDo}
-        ${EndIf}
-        StrCpy $R5 "$R6" 1 -1
-        ${If} $R5 == "\"
-            StrCpy $R6 "$R6" -1
-        ${Else}
-            ${ExitDo}
-        ${EndIf}
-    ${Loop}
-    StrLen $R5 "$R6"
-    ${If} $R5 <= 3
-        StrCpy ${OUT_VAR} "1"
-    ${Else}
-        StrCpy $R5 0
-        ${Do}
-            StrCpy $R6 "${IN_VAR}" 13 $R5
-            ${If} $R6 == ""
-                ${ExitDo}
-            ${EndIf}
-            ${If} $R6 == "Program Files"
-                StrCpy ${OUT_VAR} "1"
-                ${ExitDo}
-            ${EndIf}
-            IntOp $R5 $R5 + 1
-        ${Loop}
-
-        ${If} ${OUT_VAR} == "0"
-            StrCpy $R5 0
-            ${Do}
-                StrCpy $R6 "${IN_VAR}" 22 $R5
-                ${If} $R6 == ""
-                    ${ExitDo}
-                ${EndIf}
-                ${If} $R6 == "AppData\Local\Programs"
-                    StrCpy ${OUT_VAR} "1"
-                    ${ExitDo}
-                ${EndIf}
-                IntOp $R5 $R5 + 1
-            ${Loop}
-        ${EndIf}
-    ${EndIf}
-    Pop $R6
-    Pop $R5
+    !ifdef BUILD_UNINSTALLER
+        StrCpy ${OUT_VAR} "0"
+    !else
+        Push "${IN_VAR}"
+        Call tcIsForbiddenDir
+        Pop ${OUT_VAR}
+    !endif
 !macroend
 
 !macro TC_FIND_AND_KILL_ONE PROC_NAME STILL_ALIVE_VAR
@@ -346,6 +303,64 @@ Var tcDirAutoCorrected
 !macroend
 
 !macro customHeader
+Function tcIsForbiddenDir
+    Exch $R4
+    Push $R5
+    Push $R6
+    Push $R7
+    StrCpy $R7 "0"
+    StrCpy $R6 "$R4"
+    ${Do}
+        StrLen $R5 "$R6"
+        ${If} $R5 == 0
+            ${ExitDo}
+        ${EndIf}
+        StrCpy $R5 "$R6" 1 -1
+        ${If} $R5 == "\"
+            StrCpy $R6 "$R6" -1
+        ${Else}
+            ${ExitDo}
+        ${EndIf}
+    ${Loop}
+    StrLen $R5 "$R6"
+    ${If} $R5 <= 3
+        StrCpy $R7 "1"
+    ${Else}
+        StrCpy $R5 0
+        ${Do}
+            StrCpy $R6 "$R4" 13 $R5
+            ${If} $R6 == ""
+                ${ExitDo}
+            ${EndIf}
+            ${If} $R6 == "Program Files"
+                StrCpy $R7 "1"
+                ${ExitDo}
+            ${EndIf}
+            IntOp $R5 $R5 + 1
+        ${Loop}
+
+        ${If} $R7 == "0"
+            StrCpy $R5 0
+            ${Do}
+                StrCpy $R6 "$R4" 22 $R5
+                ${If} $R6 == ""
+                    ${ExitDo}
+                ${EndIf}
+                ${If} $R6 == "AppData\Local\Programs"
+                    StrCpy $R7 "1"
+                    ${ExitDo}
+                ${EndIf}
+                IntOp $R5 $R5 + 1
+            ${Loop}
+        ${EndIf}
+    ${EndIf}
+    StrCpy $R4 "$R7"
+    Pop $R7
+    Pop $R6
+    Pop $R5
+    Exch $R4
+FunctionEnd
+
 Function tcKillRunningProcesses
     !insertmacro TC_KILL_AND_WAIT_ALL 1
 FunctionEnd
@@ -582,23 +597,6 @@ FunctionEnd
 
         DeleteRegValue HKCU "Environment" "CR_STATE_DIR"
 
-        ; 清理开机自启注册表项及 Windows 启动审批缓存（仅真正卸载时执行，升级保留用户自启设置）
-        DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "TitanCore"
-        DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "com.TitanCore.app"
-        DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.TitanCore"
-        DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "TitanCore"
-        DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "com.TitanCore.app"
-        DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "TitanCore"
-        DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "com.TitanCore.app"
-        DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "electron.app.TitanCore"
-        SetRegView 32
-        DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "TitanCore"
-        DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "com.TitanCore.app"
-        DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.TitanCore"
-        DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "TitanCore"
-        DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "com.TitanCore.app"
-        SetRegView 64
-
         ; 3. 本地数据与缓存清零 (仅真正卸载时执行，覆盖升级时严禁清空用户数据)
         SetShellVarContext current
         RMDir /r "$APPDATA\titan-core"
@@ -622,12 +620,10 @@ FunctionEnd
         Delete "$INSTDIR\*.session"
         Delete "$INSTDIR\*.tmp"
 
-        ; 系统与用户临时目录
+        ; 用户临时目录
         RMDir /r "$TEMP\titan-core"
         RMDir /r "$TEMP\TitanCore"
         RMDir /r "$TEMP\com.TitanCore.app"
-        RMDir /r "$WINDIR\Temp\titan-core"
-        RMDir /r "$WINDIR\Temp\TitanCore"
 
         ; 4. 彻底拔除桌面与开始菜单快捷方式死链接
         SetShellVarContext current

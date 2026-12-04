@@ -4,10 +4,10 @@
     @close="$emit('close')"
     :show-close="false"
     :container-class="currentTheme === 'paper'
-      ? 'max-w-2xl w-full bg-[#fffdf7] border border-[#5a4e38]/15 shadow-[0_24px_60px_-14px_rgba(62,54,38,0.22)] p-6 rounded-2xl relative overflow-hidden'
+      ? 'max-w-2xl w-full mx-4 max-h-[90vh] flex flex-col bg-[#fffdf7] border border-[#5a4e38]/15 shadow-[0_24px_60px_-14px_rgba(62,54,38,0.22)] p-6 rounded-2xl relative overflow-hidden'
       : currentTheme === 'anime'
-      ? 'max-w-2xl w-full bg-white/95 border-2 border-[#ffc2d9] shadow-[0_20px_60px_rgba(255,140,185,0.22)] p-6 rounded-3xl relative overflow-hidden'
-      : 'max-w-2xl w-full bg-[#0a0a0f] border border-white/10 shadow-[0_0_60px_rgba(0,0,0,0.9)] p-6 rounded-2xl relative overflow-hidden'"
+      ? 'max-w-2xl w-full mx-4 max-h-[90vh] flex flex-col bg-white/95 border-2 border-[#ffc2d9] shadow-[0_20px_60px_rgba(255,140,185,0.22)] p-6 rounded-3xl relative overflow-hidden'
+      : 'max-w-2xl w-full mx-4 max-h-[90vh] flex flex-col bg-[#0a0a0f] border border-white/10 shadow-[0_0_60px_rgba(0,0,0,0.9)] p-6 rounded-2xl relative overflow-hidden'"
   >
     <!-- 极简科技微网格底纹 -->
     <div 
@@ -24,16 +24,16 @@
       :class="currentTheme === 'paper' ? 'bg-gradient-to-r from-[#a8ba78]/35 via-[#667b48]/65 to-[#d4b77b]/40' : currentTheme === 'anime' ? 'bg-gradient-to-r from-transparent via-[#ff85b3] to-transparent' : 'bg-gradient-to-r from-transparent via-[#00f3ff]/60 to-transparent'"
     ></div>
 
-    <div class="relative z-10 flex flex-col gap-6">
+    <div class="relative z-10 flex flex-col gap-5 min-h-0 overflow-y-auto scrollbar-hide">
 
-      <!-- 顶栏: 战术标头 + 机能关闭按钮 -->
+      <!-- 顶栏: 战术标头 + 永久身份轻提示 + 机能关闭按钮 -->
       <div 
-        class="flex items-center justify-between border-b pb-4"
+        class="flex items-center justify-between gap-3 border-b pb-4"
         :class="currentTheme === 'paper' ? 'border-[#5a4e38]/12' : currentTheme === 'anime' ? 'border-[#ffd6e7]' : 'border-white/[0.06]'"
       >
-        <div class="flex items-center gap-3">
+        <div class="flex items-center gap-3 flex-wrap">
           <span 
-            class="w-2.5 h-2.5 rounded-full"
+            class="w-2.5 h-2.5 rounded-full shrink-0"
             :class="currentTheme === 'paper' ? 'bg-[#667b48]' : currentTheme === 'anime' ? 'bg-[#ff66b2] shadow-[0_0_8px_#ff66b2] animate-pulse' : 'bg-[#00f3ff] shadow-[0_0_8px_#00f3ff] animate-pulse'"
           ></span>
           <h3 
@@ -42,6 +42,13 @@
           >
             {{ t('shop.modalTitle') }}
           </h3>
+          <span
+            v-if="isLifetimeCommander"
+            class="text-xs font-code px-2.5 py-0.5 rounded-full border font-semibold"
+            :class="lifetimeBadgeClass"
+          >
+            {{ t('shop.lifetimeBadge') }}
+          </span>
         </div>
 
         <button
@@ -85,6 +92,40 @@
             i > 0 && i < paras.length - 1 ? 'mt-4' : ''
           ]"
         >{{ p }}</p>
+      </div>
+
+      <!-- 可选折叠：提前了解日常与永久赞助权益（默认收起，保持原貌克制感） -->
+      <div class="rounded-xl border transition-colors" :class="perksBoxClass">
+        <button
+          type="button"
+          @click="perksExpanded = !perksExpanded"
+          :aria-expanded="perksExpanded"
+          class="w-full flex items-center justify-between gap-3 px-4 py-2.5 text-left text-sm font-medium transition-colors cursor-pointer"
+          :class="perksToggleClass"
+        >
+          <span>{{ t('shop.perksToggle') }}</span>
+          <svg
+            class="w-4 h-4 shrink-0 transition-transform duration-200"
+            :class="{ 'rotate-180': perksExpanded }"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            viewBox="0 0 24 24"
+          >
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+          </svg>
+        </button>
+
+        <div class="sponsor-collapse" :class="{ 'is-open': perksExpanded }">
+          <div class="overflow-hidden">
+            <div class="px-4 pb-3.5 pt-3 border-t grid grid-cols-[auto_1fr] gap-x-3 gap-y-2.5 items-baseline text-sm leading-relaxed" :class="perksContentBorderClass">
+              <span class="whitespace-nowrap" :class="perksLabelClass">{{ t('shop.dailyLabel') }}</span>
+              <span :class="perksDescClass">{{ t('shop.dailySummary') }}</span>
+              <span class="whitespace-nowrap" :class="perksLabelClass">{{ t('shop.lifetimeLabel') }}</span>
+              <span :class="perksDescClass">{{ t('shop.lifetimeSummary') }}</span>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- 双通道发射台 -->
@@ -181,6 +222,45 @@ const emit = defineEmits<{ close: [] }>()
 const authStore = useAuthStore()
 const { currentTheme } = useTheme()
 
+const perksExpanded = ref(false)
+const isLifetimeCommander = computed(() => authStore.isVip && (authStore.user?.vipLevel ?? 0) >= 2)
+
+const lifetimeBadgeClass = computed(() => {
+  if (currentTheme.value === 'paper') return 'bg-[#f6f0e1] text-[#6b6251] border-[#5a4e38]/15'
+  if (currentTheme.value === 'anime') return 'bg-slate-50 text-[#554c66] border-slate-200'
+  return 'bg-white/[0.06] text-zinc-300 border-white/15'
+})
+
+const perksBoxClass = computed(() => {
+  if (currentTheme.value === 'paper') return 'bg-[#f6f0e1]/70 border-[#5a4e38]/14'
+  if (currentTheme.value === 'anime') return 'bg-[#fff7fa] border-[#ffd6e7]'
+  return 'bg-white/[0.02] border-white/10'
+})
+
+const perksToggleClass = computed(() => {
+  if (currentTheme.value === 'paper') return 'text-[#6b6251] hover:text-[#353024]'
+  if (currentTheme.value === 'anime') return 'text-[#6e5665] hover:text-[#1e192b]'
+  return 'text-zinc-400 hover:text-zinc-200'
+})
+
+const perksContentBorderClass = computed(() => {
+  if (currentTheme.value === 'paper') return 'border-[#5a4e38]/12'
+  if (currentTheme.value === 'anime') return 'border-[#ffd6e7]/80'
+  return 'border-white/10'
+})
+
+const perksLabelClass = computed(() => {
+  if (currentTheme.value === 'paper') return 'text-[#353024] font-semibold'
+  if (currentTheme.value === 'anime') return 'text-[#1e192b] font-semibold'
+  return 'text-white font-semibold'
+})
+
+const perksDescClass = computed(() => {
+  if (currentTheme.value === 'paper') return 'text-[#6b6251]'
+  if (currentTheme.value === 'anime') return 'text-[#554c66]'
+  return 'text-zinc-300'
+})
+
 // 宣言按空行分段, 逐段渐显
 const paras = computed<string[]>(() => t('shop.story').split(/\n\s*\n/).filter(Boolean))
 const showFlags = ref<boolean[]>([])
@@ -206,6 +286,7 @@ const onEsc = (e: KeyboardEvent) => {
 }
 watch(() => props.visible, (v) => {
   if (v) {
+    perksExpanded.value = false
     window.addEventListener('keydown', onEsc)
     play()
   } else {
@@ -238,3 +319,17 @@ const openUrl = async (url: string) => {
   }
 }
 </script>
+
+<style scoped>
+.sponsor-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.sponsor-collapse.is-open {
+  grid-template-rows: 1fr;
+}
+:global(html.performance-mode) .sponsor-collapse {
+  transition: none !important;
+}
+</style>

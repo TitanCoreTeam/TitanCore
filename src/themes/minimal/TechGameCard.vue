@@ -3,7 +3,7 @@
 <template>
   <div 
     ref="cardRootRef"
-    class="tech-card-root group relative w-full cursor-pointer select-none z-0 will-change-transform"
+    class="tech-card-root group relative w-full cursor-pointer select-none z-0 hover:z-20"
     @mouseenter="handleCardMouseEnter"
     @mousemove="handleCardMouseMove"
     @mouseleave="handleCardMouseLeave"
@@ -175,16 +175,17 @@ const canShowLaunchButton = computed(() => {
 
 function handleCardMouseEnter() {
   isHovered.value = true
-  if (cardBodyRef.value) {
-    cachedRect = cardBodyRef.value.getBoundingClientRect()
+  if (cardRootRef.value) {
+    cachedRect = cardRootRef.value.getBoundingClientRect()
   }
 }
 
 function handleCardMouseMove(e: MouseEvent) {
   if (!isHovered.value) isHovered.value = true
+  const root = cardRootRef.value
   const el = cardBodyRef.value
-  if (!el) return
-  if (!cachedRect) cachedRect = el.getBoundingClientRect()
+  if (!root || !el) return
+  if (!cachedRect) cachedRect = root.getBoundingClientRect()
   const x = e.clientX - cachedRect.left
   const y = e.clientY - cachedRect.top
   el.style.setProperty('--spot-x', `${x}px`)
@@ -193,11 +194,13 @@ function handleCardMouseMove(e: MouseEvent) {
   if (rafId) return
   rafId = requestAnimationFrame(() => {
     rafId = null
-    if (!cachedRect) return
+    if (!cachedRect || cachedRect.width <= 0 || cachedRect.height <= 0) return
     const cx = cachedRect.width / 2
     const cy = cachedRect.height / 2
-    rotateX.value = -((y - cy) / cy) * 2.4
-    rotateY.value = ((x - cx) / cx) * 2.4
+    const nx = Math.max(-1, Math.min(1, (x - cx) / cx))
+    const ny = Math.max(-1, Math.min(1, (y - cy) / cy))
+    rotateX.value = -ny * 2.4
+    rotateY.value = nx * 2.4
   })
 }
 

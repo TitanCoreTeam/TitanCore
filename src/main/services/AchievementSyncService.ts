@@ -24,6 +24,7 @@ interface AchievementSchemaApiResponse {
 }
 
 const NEGATIVE_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000
+const SCHEMA_REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000
 const FETCH_TIMEOUT_MS = 8000
 
 /**
@@ -32,7 +33,7 @@ const FETCH_TIMEOUT_MS = 8000
  */
 export class AchievementSyncService {
   private static inflight = new Map<string, Promise<boolean>>()
-  private static batchVipDenied = false
+  private static batchStopMode: 'none' | 'auth' | 'ratelimit' = 'none'
 
   static getAchievementsDir(): string {
     return path.join(ModeSwitchService.ostDir, 'achievements')
@@ -204,10 +205,35 @@ export class AchievementSyncService {
     fs.renameSync(tmpPath, destPath)
   }
 
+  private static hasOfficialStatsSection(buf: Buffer): boolean {
+    // 保护由 Steam 官方缓存吸收来的包含 INT/FLOAT/AVGRATE 统计项的完整 Schema，避免被简化版覆盖
+    const markers = [
+      Buffer.from('\0type\0INT\0'),
+      Buffer.from('\0type\0FLOAT\0'),
+      Buffer.from('\0type\0AVGRATE\0'),
+      Buffer.from('\x02type\0\x01\x00\x00\x00'),
+      Buffer.from('\x02type\0\x02\x00\x00\x00'),
+      Buffer.from('\x02type\0\x03\x00\x00\x00')
+    ]
+    return markers.some(m => buf.includes(m))
+  }
+
   private static hasFreshCache(appId: string): boolean {
     const schemaPath = this.getSchemaPath(appId)
-    if (fs.existsSync(schemaPath) && fs.statSync(schemaPath).size > 0) {
-      return true
+    if (fs.existsSync(schemaPath)) {
+      try {
+        const st = fs.statSync(schemaPath)
+        if (st.size > 0) {
+          const ageMs = Date.now() - st.mtimeMs
+          if (ageMs >= 0 && ageMs < SCHEMA_REFRESH_TTL_MS) {
+            return true
+          }
+          const buf = fs.readFileSync(schemaPath)
+          if (this.hasOfficialStatsSection(buf)) {
+            return true
+          }
+        }
+      } catch {}
     }
     const nonePath = this.getNoneMarkerPath(appId)
     if (fs.existsSync(nonePath)) {
@@ -251,8 +277,13 @@ export class AchievementSyncService {
           }
         )
         if (!res.ok) {
-          if (res.status === 401 || res.status === 403 || res.status === 429) {
-            this.batchVipDenied = true
+          if (res.status === 401 || res.status === 403) {
+            this.batchStopMode = 'auth'
+          } else if (res.status === 429) {
+            if (this.batchStopMode === 'none') {
+              console.warn('[AchievementSync] 触发后端限流 (429)，暂停本轮剩余预热（下次启动自动续传）')
+            }
+            this.batchStopMode = 'ratelimit'
           }
           return false
         }
@@ -264,6 +295,9 @@ export class AchievementSyncService {
 
         const list = Array.isArray(payload.achievements) ? payload.achievements : []
         if (list.length === 0) {
+          if (fs.existsSync(this.getSchemaPath(appId))) {
+            return true
+          }
           this.writeFileAtomic(
             this.getNoneMarkerPath(appId),
             JSON.stringify({ appid: appId, type: payload.app_type || 'game', ts: Date.now() })
@@ -310,23 +344,27 @@ export class AchievementSyncService {
       const luaDir = path.join(activeRoot, 'config', 'lua')
       if (!fs.existsSync(luaDir)) return
 
-      const appIds: string[] = []
+      const appIdSet = new Set<string>()
       for (const name of fs.readdirSync(luaDir)) {
         const m = name.match(/^([1-9]\d{0,9})\.lua$/i)
         if (!m) continue
         const appId = this.resolveBaseGameAppId(m[1])
-        if (appId && !this.hasFreshCache(appId)) {
-          appIds.push(appId)
+        if (appId && !appIdSet.has(appId) && !this.hasFreshCache(appId)) {
+          appIdSet.add(appId)
         }
       }
+      const appIds = Array.from(appIdSet)
 
-      this.batchVipDenied = false
-      // 受控 2 并发逐个补齐缺失项，避免启动瞬时打满连接；若后端返回无权/限流立即停批
+      this.batchStopMode = 'none'
+      // 受控 2 并发 + 轻节流逐个补齐缺失项，避免启动瞬时打满限流；鉴权失效或限流时温和停批
       let idx = 0
       const workers = Array.from({ length: Math.min(2, appIds.length) }, async () => {
-        while (idx < appIds.length && !this.batchVipDenied) {
+        while (idx < appIds.length && this.batchStopMode === 'none') {
           const id = appIds[idx++]
           await this.ensureSchemaForApp(id)
+          if (idx < appIds.length && this.batchStopMode === 'none') {
+            await new Promise(resolve => setTimeout(resolve, 120))
+          }
         }
       })
       await Promise.allSettled(workers)

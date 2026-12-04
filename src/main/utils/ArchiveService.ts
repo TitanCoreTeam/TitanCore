@@ -9,13 +9,19 @@ export class ArchiveService {
   /**
    * 解压归档文件至目标目录
    */
-  static extract(srcArchive: string, destDir: string, options: { overwrite?: boolean } = {}): Promise<void> {
+  static extract(srcArchive: string, destDir: string, options: { overwrite?: boolean; exclude?: string[] } = {}): Promise<void> {
     if (!fs.existsSync(srcArchive)) return Promise.reject(new Error(`ARCHIVE_NOT_FOUND: ${srcArchive}`))
     if (!fs.existsSync(destDir)) fs.mkdirSync(destDir, { recursive: true })
 
     const exe = resolve7zExePath()
     const args = ['x', srcArchive, `-o${destDir}`, '-y', '-bsp0', '-bso0']
     if (options.overwrite) args.push('-aoa')
+    if (Array.isArray(options.exclude)) {
+      for (const pattern of options.exclude) {
+        const trimmed = pattern.trim()
+        if (trimmed) args.push(`-xr!${trimmed}`)
+      }
+    }
 
     return new Promise((resolve, reject) => {
       const proc = spawn(exe, args, { windowsHide: true })

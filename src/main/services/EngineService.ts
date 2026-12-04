@@ -50,6 +50,7 @@ export class EngineService {
       engine_status: resolvedStatus,
       tool_url: remoteConfig.tool_url,
       mirrors: mirrors,
+      tool_sha256: remoteConfig.tool_sha256,
       target_dlls: remoteConfig.target_dlls,
       plugin_dir: remoteConfig.plugin_dir,
       updated_at: Date.now()
@@ -105,9 +106,6 @@ export class EngineService {
           Db.set('manifest_node_map', remoteConfig.manifest_nodes);
           console.log('[EngineService] manifest_nodes updated from remote');
         }
-
-        // 后台静默预热本地 %AppData%\titan-core\tools 缓存，确保离线/切换模式时工具包随时就绪
-        TitanProtocol.prefetchToolsCache(remoteConfig).catch(() => {})
 
       } catch (e: any) {
         console.warn(`[EngineService] Init engine ${engine} config failed:`, e.message)
@@ -231,7 +229,8 @@ export class EngineService {
         app_id: 'SYSTEM_ENGINE',
         tool_url: remoteConfig.tool_url,
         tool_mirrors: mirrors,
-        target_dlls: remoteConfig.target_dlls || ['xinput1_4.dll', 'OpenSteamTool.dll', 'cloud_redirect.dll'],
+        tool_sha256: remoteConfig.tool_sha256,
+        target_dlls: remoteConfig.target_dlls || ['xinput1_4.dll', 'OpenSteamTool.dll', 'cloud_redirect.dll', 'cloud_redirect_cli.exe'],
         fast_mode: false,
         expected_engine_version: remoteConfig.engine_version || 0,
         allow_during_mode_switch: allowDuringModeSwitch

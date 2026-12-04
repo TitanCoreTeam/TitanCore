@@ -19,7 +19,7 @@ export class SyncManager {
     private static isSyncing = false;
     private static lastSyncTime = 0;
     private static eventEmitter = new EventEmitter();
-    private static readonly CLIENT_SECRET = process.env.TITAN_CLIENT_SECRET || 'TITAN_COMMUNITY_CLIENT_SECRET';
+    private static readonly CLIENT_SECRET = process.env.TITAN_CLIENT_SECRET || '';
 
     public static get isSyncingState(): boolean {
         return this.isSyncing;
@@ -267,7 +267,10 @@ export class SyncManager {
                         }
 
                         if (payloadData.length > 0) {
-                            lastSyncId = payloadData[payloadData.length - 1].id;
+                            const tailId = payloadData[payloadData.length - 1]?.id;
+                            if (tailId) {
+                                lastSyncId = tailId;
+                            }
                         }
                     } else {
                         hasMore = false;

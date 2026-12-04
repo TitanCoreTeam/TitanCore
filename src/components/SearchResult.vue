@@ -107,12 +107,6 @@
               >
                 {{ t('search.stockDeploying') }}
               </div>
-              <div 
-                v-else-if="item.stock === 'hit'" 
-                class="absolute -top-2 -left-2 z-30 px-2 py-0.5 rounded text-[10px] font-bold border" :class="currentTheme === 'paper' ? 'bg-[#eef4e8] text-[#3f5b32] border-[#c7d8b8] shadow-sm' : currentTheme === 'minimal' ? 'bg-[#0b101b]/90 text-[#e0f2fe] border-white/30 backdrop-blur-md' : 'bg-[#00f3ff]/20 text-[#00f3ff] border-[#00f3ff]/40 shadow-[0_0_8px_rgba(0,243,255,0.2)]'"
-              >
-                {{ t('search.stockReady') }}
-              </div>
 
               <div 
                 v-if="searchStore.checkRadarStatus(item.app_id || item.id) === 'red'" 
@@ -120,6 +114,11 @@
                 :title="t('search.denuvoDesc')"
               ></div>
               <div 
+                v-else-if="searchStore.checkRadarStatus(item.app_id || item.id) === 'online'"
+                class="absolute -top-2 -right-2 z-30 w-5 h-5 rounded-full border-2" :class="currentTheme === 'paper' ? 'bg-[#c96a2b] border-[#fffdf7] shadow-sm' : 'bg-orange-500 border-[#020204] shadow-[0_0_15px_rgba(249,115,22,0.8)] animate-pulse'"
+                :title="t('search.onlineDesc')"
+              ></div>
+              <div
                 v-else-if="searchStore.checkRadarStatus(item.app_id || item.id) === 'yellow'" 
                 class="absolute -top-2 -right-2 z-30 w-5 h-5 rounded-full border-2" :class="currentTheme === 'paper' ? 'bg-[#a87628] border-[#fffdf7] shadow-sm' : 'bg-yellow-500 border-[#020204] shadow-[0_0_15px_rgba(234,179,8,0.8)]'" 
                 :title="t('search.dependencyDesc')"
@@ -223,6 +222,8 @@
       :gameId="selectedItem?.id || ''" 
       :appId="selectedItem?.app_id || ''" 
       :stock="selectedItem?.stock || ''" 
+      :cnSupport="selectedItem?.cn_support"
+      :reviewPct="selectedItem?.review_pct"
       :votes="selectedItem?.votes" 
       :notice="searchStore.searchNotice || selectedItem?.notice" 
       :from-search="true" 

@@ -117,6 +117,9 @@ export class SearchService {
           type: 'titan_protocol',
           cover: gRes.cover_url,
           tags: `GATEWAY,${gRes.source}`,
+          stock: gRes.stock || 'hit',
+          cn_support: typeof gRes.cn_support === 'number' ? gRes.cn_support : undefined,
+          review_pct: typeof gRes.review_pct === 'number' ? gRes.review_pct : undefined,
           _isCloud: true,
           rating: gRes.rating || 9.9
       })

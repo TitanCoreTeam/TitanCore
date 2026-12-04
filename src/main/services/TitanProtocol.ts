@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
 import { app, BrowserWindow } from 'electron';
 import axios from 'axios';
 import { spawn } from 'child_process';
@@ -18,6 +19,7 @@ export interface ProtocolConfig {
     app_id: string;
     tool_url?: string;
     tool_mirrors?: string[];
+    tool_sha256?: string;
     manifest_url?: string;
     manifest_mirrors?: string[];
     target_dlls?: string[];
@@ -38,6 +40,18 @@ export interface DiagnosticItem {
     ok: boolean;
     message: string;
     warning?: boolean;
+}
+
+export interface SteamConflictReport {
+    hasConflict: boolean;
+    quarantineFiles: string[];
+    quarantineDirs: string[];
+    tamperedOfficialFiles: string[];
+    modeConflictFiles: { dir: string; file: string }[];
+    rogueProcesses: string[];
+    rogueServices: string[];
+    registryHijacks: { root: 'HKLM'; subKey: string; valueName: string; value: string }[];
+    summaryLabels: string[];
 }
 
 export class TitanProtocol {
@@ -64,32 +78,368 @@ export class TitanProtocol {
         return fs.existsSync(path.join(this.CLOUD_REDIRECT_CACHE_DIR, 'cloud_redirect.dll')); 
     }
 
+    private static isCrOstArtifact(name: string): boolean {
+        const lower = name.toLowerCase();
+        return lower === 'cloud_redirect.dll' || lower === 'cloud_redirect_cli.exe';
+    }
+
+    // ================= [ 第三方冲突扫描与安全隔离 (对齐排毒工具) ] =================
+
+    private static readonly STEAM_CLEAN_ROOT_BINARIES = [
+        'aom.dll', 'crashhandler.dll', 'crashhandler64.dll', 'cserhelper.dll',
+        'd3dcompiler_46.dll', 'd3dcompiler_46_64.dll', 'dav1d.dll',
+        'gameoverlayrenderer.dll', 'gameoverlayrenderer64.dll', 'gameoverlayui.exe', 'gameoverlayui64.exe',
+        'gfnruntimesdk.dll', 'libavcodec-62.dll', 'libavfilter-11.dll', 'libavformat-62.dll',
+        'libavif-16.dll', 'libavutil-60.dll', 'libpng16-16.dll', 'libpyrowave-shared-1.dll',
+        'libswresample-6.dll', 'libswscale-9.dll', 'libusb-1.0.dll', 'openvr_api.dll',
+        'sdl3.dll', 'sdl3_image.dll', 'sdl3_ttf.dll', 'steam.dll', 'steam.exe', 'steam2.dll',
+        'steamclient.dll', 'steamclient64.dll', 'steamerrorreporter.exe', 'steamerrorreporter64.exe',
+        'steamoverlayvulkanlayer.dll', 'steamoverlayvulkanlayer64.dll', 'steamsysinfo.exe',
+        'steamui.dll', 'steamwebrtc.dll', 'steamwebrtc64.dll', 'streaming_client.exe',
+        'tier0_s.dll', 'tier0_s64.dll', 'uninstall.exe', 'video.dll', 'video64.dll',
+        'vklayer_steam_fossilize.dll', 'vklayer_steam_fossilize64.dll', 'vstdlib_s.dll', 'vstdlib_s64.dll',
+        'writeminidump.exe'
+    ];
+
+    private static readonly STEAM_CLEAN_BIN_BINARIES = [
+        'audio.dll', 'audio64.dll', 'chromehtml.dll', 'cpuidsdk.dll', 'drivers.exe',
+        'filesystem_stdio.dll', 'fossilize-replay.exe', 'fossilize-replay64.exe', 'friendsui.dll',
+        'gameoverlayui.dll', 'gldriverquery.exe', 'gldriverquery64.exe',
+        'mss32.dll', 'mss64.dll', 'mssdsp.flt', 'mssmp3.asi', 'mssvoice.asi', 'nattypeprobe.dll',
+        'secure_desktop_capture.exe', 'steamservice.dll', 'steamservice.exe',
+        'steamxboxutil.exe', 'steamxboxutil64.exe', 'steam_monitor.exe', 'vgui2_s.dll',
+        'vulkandriverquery.exe', 'vulkandriverquery64.exe', 'x64launcher.exe', 'x86launcher.exe',
+        'xinput1_3.dll', 'xpad.dll'
+    ];
+
+    private static readonly STEAM_CLEAN_CEF_BINARIES = [
+        'chrome_elf.dll', 'd3dcompiler_47.dll', 'dbgcore.dll', 'dxcompiler.dll', 'dxil.dll',
+        'eventlog_provider.dll', 'libcef.dll', 'libegl.dll', 'libglesv2.dll', 'msdia140.dll',
+        'msvcp140.dll', 'openvr_api.dll', 'sdl3.dll', 'steamwebhelper.exe', 'tier0_s64.dll',
+        'vccorlib140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'vkicd_mock_icd.dll',
+        'vklayer_khronos_validation.dll', 'vk_swiftshader.dll', 'vstdlib_s64.dll', 'vulkan-1.dll', 'winh264.dll'
+    ];
+
+    private static readonly STEAM_SCAN_REL_DIRS = ['', 'bin', 'bin\\cef', 'bin\\cef\\cef.win64', 'bin\\cef\\cef.win7x64'];
+    private static readonly STEAM_EXEC_EXTS = new Set(['.dll', '.asi', '.flt', '.exe', '.drv', '.ocx', '.bat', '.cmd', '.vbs', '.ps1', '.pyd']);
+    private static readonly STEAM_BIN_ROGUE_DIR_RE = /^(shikieiki|steamtools|keysteam|greenluma|millennium|hook|inject|plugins)$/i;
+    private static readonly STEAM_ROGUE_REL_DIRS = ['config\\stplug-in', 'stplug-in', 'AppList', 'millennium', 'ext'];
+    private static readonly STEAM_ROGUE_EXES = [
+        'Steamtools.exe', 'Steamtools UI.exe', 'KeySteam.exe', 'shikieiki.exe',
+        'GreenLuma.exe', 'GreenLuma_2024_x64.exe', 'GreenLuma_2024_x86.exe',
+        'DLLInjector.exe', 'Millennium.exe', 'stplug-in.exe'
+    ];
+    private static readonly STEAM_CORE_INTEGRITY_TARGETS = [
+        'steam.exe', 'steamui.dll', 'steamclient.dll', 'steamclient64.dll',
+        'tier0_s64.dll', 'vstdlib_s64.dll', 'gameoverlayrenderer64.dll'
+    ];
+
+    private static loadSteamOfficialManifest(steamPath: string): { allowlist: Set<string>; expectedSizes: Map<string, number> } {
+        const allowlist = new Set<string>();
+        const expectedSizes = new Map<string, number>();
+        for (const f of this.STEAM_CLEAN_ROOT_BINARIES) allowlist.add(f);
+        for (const f of this.STEAM_CLEAN_BIN_BINARIES) allowlist.add(`bin\\${f}`);
+        for (const f of this.STEAM_CLEAN_CEF_BINARIES) {
+            allowlist.add(`bin\\cef\\cef.win64\\${f}`);
+            allowlist.add(`bin\\cef\\cef.win7x64\\${f}`);
+        }
+
+        const pkgDir = path.join(steamPath, 'package');
+        if (!fs.existsSync(pkgDir)) return { allowlist, expectedSizes };
+        try {
+            const installedFiles = fs.readdirSync(pkgDir)
+                .filter(name => /win64.*\.installed$/i.test(name))
+                .map(name => {
+                    const full = path.join(pkgDir, name);
+                    return { full, mtime: fs.statSync(full).mtimeMs };
+                })
+                .sort((a, b) => b.mtime - a.mtime);
+            if (installedFiles.length === 0) return { allowlist, expectedSizes };
+
+            const content = fs.readFileSync(installedFiles[0].full, 'utf-8');
+            for (const line of content.split(/\r?\n/)) {
+                const m = line.match(/^([^,]+),(-?\d+);\d+;\d+/);
+                if (!m) continue;
+                const relKey = m[1].replace(/\//g, '\\').toLowerCase();
+                const sz = Number(m[2]);
+                if (sz >= 0) {
+                    allowlist.add(relKey);
+                    expectedSizes.set(relKey, sz);
+                }
+            }
+        } catch {}
+        return { allowlist, expectedSizes };
+    }
+
+    private static isSafeSteamChildPath(steamPath: string, targetPath: string): boolean {
+        const root = path.resolve(steamPath);
+        const resolved = path.resolve(targetPath);
+        const winDir = (process.env.SystemRoot || 'C:\\Windows').toLowerCase();
+        if (!root || root.length <= 3 || root.toLowerCase().startsWith(winDir)) return false;
+        if (resolved.toLowerCase().startsWith(winDir)) return false;
+        return resolved.toLowerCase().startsWith((root.endsWith(path.sep) ? root : root + path.sep).toLowerCase());
+    }
+
+    static scanSteamConflicts(steamPath: string): SteamConflictReport {
+        const report: SteamConflictReport = {
+            hasConflict: false,
+            quarantineFiles: [],
+            quarantineDirs: [],
+            tamperedOfficialFiles: [],
+            modeConflictFiles: [],
+            rogueProcesses: [],
+            rogueServices: [],
+            registryHijacks: [],
+            summaryLabels: []
+        };
+        if (!steamPath || !fs.existsSync(steamPath)) return report;
+        const resolvedSteam = path.resolve(steamPath);
+        if (resolvedSteam.length <= 3) return report;
+
+        const isPureMode = ModeSwitchService.getMode() === 'pure';
+        const ostDir = ModeSwitchService.ostDir;
+        const pushLabel = (label: string) => {
+            if (!report.summaryLabels.includes(label)) report.summaryLabels.push(label);
+        };
+
+        // 1. TC 跨模式错位文件、旧版 .bak 与历史 diversion 残留
+        const modeCandidates: { dir: string; file: string; label: string }[] = [
+            { dir: steamPath, file: 'dwmapi.dll', label: 'dwmapi.dll' },
+            { dir: steamPath, file: 'dwmapi.dll.bak', label: 'dwmapi.dll.bak' },
+            { dir: steamPath, file: 'xinput1_4.dll.bak', label: 'xinput1_4.dll.bak' },
+            { dir: steamPath, file: 'OpenSteamTool.dll.bak', label: 'OpenSteamTool.dll.bak' },
+            { dir: steamPath, file: 'opensteamtool.toml.bak', label: 'opensteamtool.toml.bak' },
+            { dir: steamPath, file: path.join('bin', 'diversion.dll'), label: 'bin\\diversion.dll' },
+            { dir: steamPath, file: path.join('bin', 'diversion64.dll'), label: 'bin\\diversion64.dll' },
+            { dir: steamPath, file: 'cloud_redirect.dll', label: 'Steam\\cloud_redirect.dll' },
+            { dir: steamPath, file: 'cloud_redirect_cli.exe', label: 'Steam\\cloud_redirect_cli.exe' },
+            { dir: ostDir, file: 'xinput1_4.dll', label: 'ost\\xinput1_4.dll' },
+            { dir: ostDir, file: 'xinput1_4.dll.bak', label: 'ost\\xinput1_4.dll.bak' },
+            { dir: ostDir, file: 'OpenSteamTool.dll.bak', label: 'ost\\OpenSteamTool.dll.bak' }
+        ];
+        if (isPureMode) {
+            modeCandidates.push(
+                { dir: steamPath, file: 'xinput1_4.dll', label: 'xinput1_4.dll' },
+                { dir: steamPath, file: 'OpenSteamTool.dll', label: 'Steam\\OpenSteamTool.dll' },
+                { dir: steamPath, file: 'opensteamtool.toml', label: 'Steam\\opensteamtool.toml' }
+            );
+        } else {
+            modeCandidates.push(
+                { dir: ostDir, file: 'OpenSteamTool.dll', label: 'ost\\OpenSteamTool.dll' },
+                { dir: ostDir, file: 'opensteamtool.toml', label: 'ost\\opensteamtool.toml' }
+            );
+        }
+        const tcManagedRootNames = new Set([
+            'xinput1_4.dll', 'opensteamtool.dll', 'cloud_redirect.dll', 'cloud_redirect_cli.exe', 'dwmapi.dll'
+        ]);
+        for (const item of modeCandidates) {
+            if (fs.existsSync(path.join(item.dir, item.file))) {
+                report.modeConflictFiles.push({ dir: item.dir, file: item.file });
+                pushLabel(item.label);
+            }
+        }
+
+        // 2. 官方纯净基线比对（root / bin / bin\cef\*）：扫描三方野生/劫持可执行组件
+        const { allowlist, expectedSizes } = this.loadSteamOfficialManifest(steamPath);
+        for (const relDir of this.STEAM_SCAN_REL_DIRS) {
+            const scanDir = relDir ? path.join(steamPath, relDir) : steamPath;
+            if (!fs.existsSync(scanDir)) continue;
+            try {
+                for (const entry of fs.readdirSync(scanDir, { withFileTypes: true })) {
+                    if (!entry.isFile()) continue;
+                    const ext = path.extname(entry.name).toLowerCase();
+                    if (!this.STEAM_EXEC_EXTS.has(ext)) continue;
+
+                    const relFile = relDir ? path.join(relDir, entry.name) : entry.name;
+                    const relLower = relFile.toLowerCase();
+
+                    // TC 自身组件已在 modeCandidates 单独处理（经典模式放行 xinput1_4 / OpenSteamTool）
+                    if (!relDir && tcManagedRootNames.has(relLower)) continue;
+                    if (relLower === 'bin\\diversion.dll' || relLower === 'bin\\diversion64.dll') continue;
+
+                    if (!allowlist.has(relLower)) {
+                        report.quarantineFiles.push(relFile);
+                        pushLabel(relFile);
+                    }
+                }
+            } catch {}
+        }
+
+        // 3. 检查核心官方二进制是否被篡改替换（与官方安装清单字节大小对照）
+        for (const coreRel of this.STEAM_CORE_INTEGRITY_TARGETS) {
+            const expectedSize = expectedSizes.get(coreRel);
+            if (expectedSize === undefined) continue;
+            const fullPath = path.join(steamPath, coreRel);
+            if (!fs.existsSync(fullPath)) continue;
+            try {
+                if (fs.statSync(fullPath).size !== expectedSize) {
+                    report.tamperedOfficialFiles.push(coreRel);
+                    pushLabel(`${coreRel}(校验异常)`);
+                }
+            } catch {}
+        }
+
+        // 4. bin\ 野生注入子目录
+        const binDir = path.join(steamPath, 'bin');
+        if (fs.existsSync(binDir)) {
+            try {
+                for (const entry of fs.readdirSync(binDir, { withFileTypes: true })) {
+                    if (entry.isDirectory() && this.STEAM_BIN_ROGUE_DIR_RE.test(entry.name)) {
+                        const rel = path.join('bin', entry.name);
+                        report.quarantineDirs.push(rel);
+                        pushLabel(rel);
+                    }
+                }
+            } catch {}
+        }
+
+        // 5. 三方调试钩子开关、BootStrapperInhibitAll 锁死配置、常见插件残余目录
+        if (fs.existsSync(path.join(steamPath, '.cef-enable-remote-debugging'))) {
+            report.quarantineFiles.push('.cef-enable-remote-debugging');
+            pushLabel('.cef-enable-remote-debugging');
+        }
+        const steamCfgPath = path.join(steamPath, 'steam.cfg');
+        if (fs.existsSync(steamCfgPath)) {
+            try {
+                const cfgText = fs.readFileSync(steamCfgPath, 'utf-8');
+                if (/BootStrapperInhibitAll\s*=\s*enable/i.test(cfgText)) {
+                    report.quarantineFiles.push('steam.cfg');
+                    pushLabel('steam.cfg');
+                }
+            } catch {}
+        }
+        for (const rDir of this.STEAM_ROGUE_REL_DIRS) {
+            if (fs.existsSync(path.join(steamPath, rDir))) {
+                report.quarantineDirs.push(rDir);
+                pushLabel(rDir);
+            }
+        }
+
+        // 6. 三方冲突进程与系统注册表劫持 (IFEO / AppInit_DLLs / 三方系统服务)
+        for (const exe of this.STEAM_ROGUE_EXES) {
+            if (WinNative.isProcessRunning(exe)) {
+                report.rogueProcesses.push(exe);
+                pushLabel(exe);
+            }
+        }
+        const ifeoKey = 'SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\steam.exe';
+        for (const valName of ['Debugger', 'VerifierDlls']) {
+            const v = WinNative.regReadString('HKLM', ifeoKey, valName);
+            if (v && v.trim()) {
+                report.registryHijacks.push({ root: 'HKLM', subKey: ifeoKey, valueName: valName, value: v.trim() });
+                pushLabel(`IFEO:${valName}`);
+            }
+        }
+        for (const winKey of [
+            'SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Windows',
+            'SOFTWARE\\WOW6432Node\\Microsoft\\Windows NT\\CurrentVersion\\Windows'
+        ]) {
+            const appInit = WinNative.regReadString('HKLM', winKey, 'AppInit_DLLs');
+            if (appInit && /(steamtools|keysteam|shikieiki|greenluma|millennium|dllinjector|hook|inject)/i.test(appInit)) {
+                report.registryHijacks.push({ root: 'HKLM', subKey: winKey, valueName: 'AppInit_DLLs', value: appInit.trim() });
+                pushLabel('AppInit_DLLs');
+            }
+        }
+        try {
+            const svcPaths = WinNative.regQuerySubkeyStrings('HKLM', 'SYSTEM\\CurrentControlSet\\Services', 'ImagePath');
+            for (const p of svcPaths) {
+                if (!/steamservice\.exe/i.test(p) && /(steamtools|keysteam|shikieiki|greenluma)/i.test(p)) {
+                    const exeMatch = p.trim().match(/^"([^"]+)"|^(\S+)/);
+                    const svcExe = exeMatch ? (exeMatch[1] || exeMatch[2] || '') : '';
+                    if (!svcExe || fs.existsSync(svcExe)) {
+                        report.rogueServices.push(p);
+                        pushLabel('三方后台服务');
+                        break;
+                    }
+                }
+            }
+        } catch {}
+
+        report.hasConflict = report.quarantineFiles.length > 0
+            || report.quarantineDirs.length > 0
+            || report.tamperedOfficialFiles.length > 0
+            || report.modeConflictFiles.length > 0
+            || report.rogueProcesses.length > 0
+            || report.rogueServices.length > 0
+            || report.registryHijacks.length > 0
+            || report.summaryLabels.length > 0;
+
+        return report;
+    }
+
+    private static quarantineRelativeItem(steamPath: string, quarantineRoot: string, relPath: string): boolean {
+        const src = path.join(steamPath, relPath);
+        if (!fs.existsSync(src) || !this.isSafeSteamChildPath(steamPath, src)) return false;
+        const dest = path.join(quarantineRoot, relPath);
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        // 仅同盘原子重命名移动，绝不读取/重写第三方可疑 DLL 字节；直接抛出供上层 retryFileOpAsync 重试瞬时占用
+        fs.renameSync(src, dest);
+        return true;
+    }
+
+    static async cleanAndQuarantineConflicts(steamPath: string): Promise<{
+        quarantinedCount: number;
+        clearedModeFiles: number;
+        remainingConflicts: SteamConflictReport;
+    }> {
+        const pre = this.scanSteamConflicts(steamPath);
+        const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 15).replace(/^(\d{8})(\d{6}).*/, '$1_$2');
+        const quarantineRoot = path.join(steamPath, `_TC_Quarantine_${stamp}`);
+        let quarantinedCount = 0;
+        let clearedModeFiles = 0;
+
+        for (const item of pre.modeConflictFiles) {
+            await this.retryFileOpAsync(() => {
+                const target = path.join(item.dir, item.file);
+                if (fs.existsSync(target)) {
+                    fs.unlinkSync(target);
+                    clearedModeFiles++;
+                }
+            }).catch(() => {});
+        }
+
+        for (const relFile of pre.quarantineFiles) {
+            await this.retryFileOpAsync(() => {
+                if (this.quarantineRelativeItem(steamPath, quarantineRoot, relFile)) {
+                    quarantinedCount++;
+                }
+            }).catch(() => {});
+        }
+
+        for (const relDir of pre.quarantineDirs) {
+            await this.retryFileOpAsync(() => {
+                if (this.quarantineRelativeItem(steamPath, quarantineRoot, relDir)) {
+                    quarantinedCount++;
+                }
+            }).catch(() => {});
+        }
+
+        if (quarantinedCount === 0 && fs.existsSync(quarantineRoot)) {
+            try { fs.rmSync(quarantineRoot, { recursive: true, force: true }); } catch {}
+        }
+
+        const remainingConflicts = this.scanSteamConflicts(steamPath);
+        return { quarantinedCount, clearedModeFiles, remainingConflicts };
+    }
+
     // ================= [ 诊断 ] =================
 
     static async runDiagnostics(steamPath: string, engine: 'ost' = 'ost', manifestProbeResult?: { url: string } | null): Promise<DiagnosticItem[]> {
         const results: DiagnosticItem[] = []
-        
-        // 存量自愈：旧时代 dwmapi 劫持已废弃，若 Steam 根残留则静默清理
-        for (const deadFile of ['dwmapi.dll', 'dwmapi.dll.bak', path.join('bin', 'diversion.dll'), path.join('bin', 'diversion64.dll')]) {
-            const deadPath = path.join(steamPath, deadFile);
-            if (fs.existsSync(deadPath)) {
-                try { fs.unlinkSync(deadPath); } catch {}
-            }
-        }
 
         // 1. DLL 完整性(TC-P8: 跟随引擎模式活根, 纯净模式工件在 TC\ost; CR 恒定钉死 ostDir)
         const ostRoot = ModeSwitchService.getRootSync(steamPath) || steamPath
         // TC-P32: 纯净模式 ost 不再含 xinput 代理入口，自检清单依模式分离
         const dlls = ModeSwitchService.getMode() === 'pure'
-            ? ['OpenSteamTool.dll', 'cloud_redirect.dll', 'opensteamtool.toml']
-            : ['xinput1_4.dll', 'OpenSteamTool.dll', 'cloud_redirect.dll', 'opensteamtool.toml'];
+            ? ['OpenSteamTool.dll', 'cloud_redirect.dll', 'cloud_redirect_cli.exe', 'opensteamtool.toml']
+            : ['xinput1_4.dll', 'OpenSteamTool.dll', 'cloud_redirect.dll', 'cloud_redirect_cli.exe', 'opensteamtool.toml'];
         const missingDlls = dlls.filter(d => {
-            const checkDir = d.toLowerCase() === 'cloud_redirect.dll'
+            const checkDir = this.isCrOstArtifact(d)
                 ? ModeSwitchService.ostDir
                 : ostRoot;
             const deployedPath = path.join(checkDir, d);
             if (!fs.existsSync(deployedPath)) return true;
-            if (d.toLowerCase().endsWith('.dll')) {
+            if (d.toLowerCase().endsWith('.dll') || d.toLowerCase() === 'cloud_redirect_cli.exe') {
                 const cachedDll = this.findDllInDir(ModeSwitchService.toolsDir, d);
                 if (cachedDll && fs.existsSync(cachedDll)) {
                     try {
@@ -108,10 +458,13 @@ export class TitanProtocol {
             }
             return false;
         })
+        const toolsMeta = this.readToolsVersionMeta(ModeSwitchService.toolsDir);
+        const hasPendingToolsExtract = toolsMeta.version > 0 && toolsMeta.extractedVersion < toolsMeta.version;
+        const diagOk = missingDlls.length === 0 && !hasPendingToolsExtract;
         results.push({
             name: 'DIAG_OST_DLL',
-            ok: missingDlls.length === 0,
-            message: missingDlls.length === 0 
+            ok: diagOk,
+            message: diagOk 
                 ? 'DIAG_OST_OK'
                 : 'DIAG_OST_MISSING'
         })
@@ -146,9 +499,6 @@ export class TitanProtocol {
         const hasActiveLua = hasLuaInDir(luaDir)
         const hasOtherLua = hasLuaInDir(otherLuaDir)
         const gameCfgOk = hasActiveLua || !hasOtherLua
-        if (gameCfgOk && !fs.existsSync(luaDir)) {
-            try { fs.mkdirSync(luaDir, { recursive: true }) } catch {}
-        }
         results.push({
             name: 'DIAG_GAME_CFG',
             ok: gameCfgOk,
@@ -167,26 +517,35 @@ export class TitanProtocol {
             message: hasLegacyCr ? 'DIAG_CR_STORAGE_MIGRATE' : 'DIAG_CR_STORAGE_OK',
         })
 
-        // 引擎冲突检测：与 repairEnvironment 清理清单严格对齐
-        const isPureMode = ModeSwitchService.getMode() === 'pure'
-        const hasLegacyDiversion = fs.existsSync(path.join(steamPath, 'bin', 'diversion.dll')) || fs.existsSync(path.join(steamPath, 'bin', 'diversion64.dll'))
-        const hasPureRootResidue = isPureMode && (
-            fs.existsSync(path.join(steamPath, 'xinput1_4.dll')) ||
-            fs.existsSync(path.join(steamPath, 'OpenSteamTool.dll')) ||
-            fs.existsSync(path.join(steamPath, 'opensteamtool.toml')) ||
-            fs.existsSync(path.join(steamPath, 'cloud_redirect.dll')) ||
-            fs.existsSync(path.join(ModeSwitchService.ostDir, 'xinput1_4.dll'))
-        )
-        const hasClassicOstResidue = !isPureMode && (
-            fs.existsSync(path.join(ModeSwitchService.ostDir, 'OpenSteamTool.dll')) ||
-            fs.existsSync(path.join(ModeSwitchService.ostDir, 'opensteamtool.toml'))
-        )
-        const hasEngineConflict = hasLegacyDiversion || hasPureRootResidue || hasClassicOstResidue
-        results.push({
-            name: 'DIAG_ENGINE_CONFLICT',
-            ok: !hasEngineConflict,
-            message: hasEngineConflict ? 'DIAG_ENGINE_CONFLICTED' : 'DIAG_ENGINE_CLEAN',
-        })
+        // 引擎冲突与三方脏文件只读检测：可隔离文件报红交由修复清理；外部进程/服务/注册表等系统层异常仅黄字提醒用户自查
+        const conflictReport = this.scanSteamConflicts(steamPath);
+        const hasCleanableConflict = conflictReport.quarantineFiles.length > 0
+            || conflictReport.quarantineDirs.length > 0
+            || conflictReport.modeConflictFiles.length > 0;
+        const hasExternalWarning = conflictReport.tamperedOfficialFiles.length > 0
+            || conflictReport.rogueProcesses.length > 0
+            || conflictReport.rogueServices.length > 0
+            || conflictReport.registryHijacks.length > 0;
+        if (hasCleanableConflict) {
+            results.push({
+                name: 'DIAG_ENGINE_CONFLICT',
+                ok: false,
+                message: `DIAG_ENGINE_CONFLICTED:${conflictReport.summaryLabels.slice(0, 4).join(', ')}`,
+            });
+        } else if (hasExternalWarning) {
+            results.push({
+                name: 'DIAG_ENGINE_CONFLICT',
+                ok: false,
+                warning: true,
+                message: `DIAG_ENGINE_EXTERNAL_WARN:${conflictReport.summaryLabels.slice(0, 4).join(', ')}`,
+            });
+        } else {
+            results.push({
+                name: 'DIAG_ENGINE_CONFLICT',
+                ok: true,
+                message: 'DIAG_ENGINE_CLEAN',
+            });
+        }
 
         // 指挥官硬要求：防止用户把 TC 也安装到 Program Files 下（黄字警告，出现在系统自检上）
         const appPath = process.execPath || (app ? app.getAppPath() : '')
@@ -626,7 +985,7 @@ export class TitanProtocol {
     }
 
     /**
-     * 后台静默预拉取最新引擎工具包到 %AppData%\titan-core\tools 缓存目录（不杀 Steam、不写活根）
+     * 后台静默预拉取最新引擎工具包压缩档（仅缓存校验通过的 tool.zip，不解压任何 DLL，避免启动期触发杀软 DLL 拦截）
      */
     static async prefetchToolsCache(remoteConfig: any): Promise<boolean> {
         if (this.prefetchingPromise) return this.prefetchingPromise;
@@ -636,14 +995,17 @@ export class TitanProtocol {
 
             const toolsDir = ModeSwitchService.toolsDir;
             const expectedVersion = Number(remoteConfig.engine_version || 0);
-            const targetDlls: string[] = Array.isArray(remoteConfig.target_dlls) && remoteConfig.target_dlls.length > 0
-                ? remoteConfig.target_dlls
-                : ['xinput1_4.dll', 'OpenSteamTool.dll', 'cloud_redirect.dll'];
+            const expectedSha256 = typeof remoteConfig.tool_sha256 === 'string'
+                ? remoteConfig.tool_sha256.trim().toLowerCase()
+                : '';
             const toolMirrors: string[] = Array.isArray(remoteConfig.mirrors) && remoteConfig.mirrors.length > 0
                 ? remoteConfig.mirrors
                 : (remoteConfig.tool_url ? [remoteConfig.tool_url] : []);
 
-            if (this.checkToolsCache(toolsDir, targetDlls, 'ost', expectedVersion)) {
+            const destZipPath = path.join(toolsDir, 'tool.zip');
+            const currentMeta = this.readToolsVersionMeta(toolsDir);
+            const versionSatisfied = expectedVersion <= 0 || currentMeta.version >= expectedVersion;
+            if (versionSatisfied && await this.isLocalToolZipValid(destZipPath, expectedSha256)) {
                 return true;
             }
             if (toolMirrors.length === 0) return false;
@@ -653,13 +1015,32 @@ export class TitanProtocol {
                 this.assertWritableDir(toolsDir);
                 fs.mkdirSync(taskDir, { recursive: true });
                 const stagedZip = path.join(taskDir, 'tool.zip');
-                const stageDir = path.join(taskDir, 'tool_stage');
-                await RacingDownloader.raceSmallFile(toolMirrors, { destPath: stagedZip, label: 'LABEL_TOOL_PACK_PREFETCH' });
+                await RacingDownloader.raceSmallFile(toolMirrors, {
+                    destPath: stagedZip,
+                    label: 'LABEL_TOOL_PACK_PREFETCH',
+                    expectedSha256: expectedSha256 || undefined
+                });
                 if (this.hasActiveDeployment() || ModeSwitchService.isBusy()) {
                     return false;
                 }
-                await this.stageAndPromoteToolZip(stagedZip, stageDir, toolsDir, targetDlls, expectedVersion);
-                console.log(`[TitanProtocol] 工具包缓存静默预热完成 v${expectedVersion}`);
+                const prevMeta = this.readToolsVersionMeta(toolsDir);
+                await this.retryFileOpAsync(() => {
+                    this.atomicCopyFile(stagedZip, destZipPath);
+                    if (expectedVersion > 0 || expectedSha256) {
+                        const resolvedVer = expectedVersion > 0 ? expectedVersion : prevMeta.version;
+                        fs.writeFileSync(
+                            path.join(toolsDir, 'tool_version.json'),
+                            JSON.stringify({
+                                version: resolvedVer,
+                                extracted_version: prevMeta.extractedVersion,
+                                ...(expectedSha256 ? { sha256: expectedSha256 } : {}),
+                                ts: Date.now()
+                            }),
+                            'utf-8'
+                        );
+                    }
+                });
+                console.log(`[TitanProtocol] 工具包压缩档静默预热完成 v${expectedVersion}`);
                 return true;
             } catch (e: any) {
                 console.warn('[TitanProtocol] 工具包缓存静默预热跳过:', e?.message || e);
@@ -697,6 +1078,7 @@ export class TitanProtocol {
                 'dwmapi.dll', 'dwmapi.dll.bak',
                 'OpenSteamTool.dll', 'OpenSteamTool.dll.bak',
                 'opensteamtool.toml', 'opensteamtool.toml.bak',
+                'cloud_redirect.dll', 'cloud_redirect_cli.exe',
                 'cloud_redirect.log',
                 path.join('bin', 'diversion.dll'),
                 path.join('bin', 'diversion64.dll')
@@ -706,8 +1088,10 @@ export class TitanProtocol {
             for (const file of targetFiles) {
                 const filePath = path.join(steamPath, file);
                 if (fs.existsSync(filePath)) {
-                    fs.unlinkSync(filePath);
-                    deletedFiles++;
+                    try {
+                        fs.unlinkSync(filePath);
+                        deletedFiles++;
+                    } catch {}
                 }
             }
             this.broadcast(40, `protocol.STATUS_CLEAN_COMPONENTS:${deletedFiles}`, 'clean');
@@ -716,9 +1100,10 @@ export class TitanProtocol {
             for (const dirName of thirdPartyDirs) {
                 const tpDir = path.join(steamPath, 'config', dirName);
                 const rootTpDir = path.join(steamPath, dirName);
-                if (fs.existsSync(tpDir)) fs.rmSync(tpDir, { recursive: true, force: true });
-                if (fs.existsSync(rootTpDir)) fs.rmSync(rootTpDir, { recursive: true, force: true });
+                if (fs.existsSync(tpDir)) { try { fs.rmSync(tpDir, { recursive: true, force: true }); } catch {} }
+                if (fs.existsSync(rootTpDir)) { try { fs.rmSync(rootTpDir, { recursive: true, force: true }); } catch {} }
             }
+            const cleanRes = await this.cleanAndQuarantineConflicts(steamPath);
             this.broadcast(70, 'protocol.STATUS_CLEAN_MATRIX', 'clean');
 
             // TC-P7: 模式感知恢复 -- 纯净模式保留 TC\ost 工件, 扫净 Steam 根后关闭分流标记
@@ -728,6 +1113,25 @@ export class TitanProtocol {
             }
 
             this.broadcast(100, 'protocol.STATUS_RESTORE_DONE', 'done');
+            const rem = cleanRes.remainingConflicts;
+            const stubbornLabels = [...rem.summaryLabels];
+            for (const file of targetFiles) {
+                if (fs.existsSync(path.join(steamPath, file)) && !stubbornLabels.includes(file)) {
+                    stubbornLabels.push(file);
+                }
+            }
+            for (const dirName of thirdPartyDirs) {
+                if (fs.existsSync(path.join(steamPath, 'config', dirName))) {
+                    const lbl = path.join('config', dirName);
+                    if (!stubbornLabels.includes(lbl)) stubbornLabels.push(lbl);
+                }
+                if (fs.existsSync(path.join(steamPath, dirName)) && !stubbornLabels.includes(dirName)) {
+                    stubbornLabels.push(dirName);
+                }
+            }
+            if (stubbornLabels.length > 0) {
+                return { success: true, msg: `SUCCESS_FORCE_RESTORE_PARTIAL:${stubbornLabels.slice(0, 4).join(', ')}` };
+            }
             return { success: true, msg: 'FORCE_RESTORE_OK' };
 
         } catch (e: any) {
@@ -865,8 +1269,8 @@ export class TitanProtocol {
 
             // TC-P32: 源头收敛(Single Source of Truth) -- 纯净模式默认工件剔除 xinput，且收敛过滤入参
             const fallbackDlls = ModeSwitchService.getMode() === 'pure'
-                ? ['OpenSteamTool.dll', 'cloud_redirect.dll']
-                : ['xinput1_4.dll', 'OpenSteamTool.dll', 'cloud_redirect.dll'];
+                ? ['OpenSteamTool.dll', 'cloud_redirect.dll', 'cloud_redirect_cli.exe']
+                : ['xinput1_4.dll', 'OpenSteamTool.dll', 'cloud_redirect.dll', 'cloud_redirect_cli.exe'];
             const rawTargetDlls = config.target_dlls && config.target_dlls.length > 0 ? config.target_dlls : fallbackDlls;
             const effectiveTargetDlls = ModeSwitchService.getMode() === 'pure'
                 ? rawTargetDlls.filter(d => d.toLowerCase() !== 'xinput1_4.dll')
@@ -891,10 +1295,14 @@ export class TitanProtocol {
                 this.assertWritableDir(toolsDir);
                 const toolZipPath = path.join(toolsDir, 'tool.zip');
                 
-                // 优先检查本地 toolsDir 工具包缓存是否齐全
-                let cacheHit = this.checkToolsCache(toolsDir, effectiveTargetDlls, engine, config.expected_engine_version);
+                const expectedToolSha256 = typeof config.tool_sha256 === 'string'
+                    ? config.tool_sha256.trim().toLowerCase()
+                    : '';
 
-                // 若文件未齐全但本地存在有有效版本号证明的 tool.zip，先经隔离暂存区解压校验再覆盖 toolsDir；缺少版本号或损坏时视为过期并重新拉取
+                // 优先检查本地 toolsDir 工具包缓存是否齐全
+                let cacheHit = this.checkToolsCache(toolsDir, effectiveTargetDlls, engine, config.expected_engine_version, expectedToolSha256);
+
+                // 若文件未齐全但本地存在有有效版本号证明的 tool.zip，先经隔离暂存区解压校验再覆盖 toolsDir；缺少版本号、SHA不匹配或损坏时视为过期并重新拉取
                 if (!cacheHit && fs.existsSync(toolZipPath)) {
                     let localZipOutdated = false;
                     const verFile = path.join(toolsDir, 'tool_version.json');
@@ -911,11 +1319,14 @@ export class TitanProtocol {
                     } else if (!fs.existsSync(verFile) && toolMirrors.length > 0) {
                         localZipOutdated = true;
                     }
+                    if (!localZipOutdated && !(await this.isLocalToolZipValid(toolZipPath, expectedToolSha256))) {
+                        localZipOutdated = true;
+                    }
                     if (!localZipOutdated) {
                         try {
                             const localStageDir = path.join(taskDir, 'local_tool_stage');
-                            await this.stageAndPromoteToolZip(toolZipPath, localStageDir, toolsDir, effectiveTargetDlls, config.expected_engine_version);
-                            cacheHit = this.checkToolsCache(toolsDir, effectiveTargetDlls, engine, config.expected_engine_version);
+                            await this.stageAndPromoteToolZip(toolZipPath, localStageDir, toolsDir, effectiveTargetDlls, config.expected_engine_version, expectedToolSha256);
+                            cacheHit = this.checkToolsCache(toolsDir, effectiveTargetDlls, engine, config.expected_engine_version, expectedToolSha256);
                         } catch {}
                     }
                 }
@@ -925,9 +1336,9 @@ export class TitanProtocol {
                     if (toolMirrors.length === 0) throw new Error('ERR_NO_TOOL_NODE');
                     const stagedToolZip = path.join(taskDir, 'tool.zip');
                     const stagedToolDir = path.join(taskDir, 'tool_stage');
-                    await this.downloadWithMirrors(toolMirrors, stagedToolZip, 'LABEL_TOOL_PACK');
+                    await this.downloadWithMirrors(toolMirrors, stagedToolZip, 'LABEL_TOOL_PACK', expectedToolSha256 || undefined);
                     this.broadcast(40, 'protocol.STATUS_EXTRACT_COMPONENTS', 'extract');
-                    await this.stageAndPromoteToolZip(stagedToolZip, stagedToolDir, toolsDir, effectiveTargetDlls, config.expected_engine_version);
+                    await this.stageAndPromoteToolZip(stagedToolZip, stagedToolDir, toolsDir, effectiveTargetDlls, config.expected_engine_version, expectedToolSha256);
                 } else {
                     this.broadcast(40, 'protocol.STATUS_CACHE_HIT', 'check');
                 }
@@ -948,11 +1359,18 @@ export class TitanProtocol {
                     }
                 }
 
-                // 改造：CR dll 恒装 ostDir，从 rootDlls 中剔除，两模式下绝对不向 Steam 根写入 CR
-                const rootDlls = effectiveTargetDlls.filter(d => d.toLowerCase() !== 'cloud_redirect.dll');
+                // 改造：CR 运行件恒装 ostDir，从 rootDlls 中剔除，两模式下绝对不向 Steam 根写入 CR
+                const rootDlls = effectiveTargetDlls.filter(d => !this.isCrOstArtifact(d));
                 await this.installDLL(toolsDir, ostArtifactRoot, rootDlls);
+                const crArtifacts: string[] = [];
                 if (effectiveTargetDlls.some(d => d.toLowerCase() === 'cloud_redirect.dll')) {
-                    await this.installDLL(toolsDir, ModeSwitchService.ostDir, ['cloud_redirect.dll']);
+                    crArtifacts.push('cloud_redirect.dll');
+                }
+                if (effectiveTargetDlls.some(d => d.toLowerCase() === 'cloud_redirect_cli.exe') || this.findDllInDir(toolsDir, 'cloud_redirect_cli.exe')) {
+                    crArtifacts.push('cloud_redirect_cli.exe');
+                }
+                if (crArtifacts.length > 0) {
+                    await this.installDLL(toolsDir, ModeSwitchService.ostDir, crArtifacts);
                 }
                 
                 // toml 纯覆盖安装（删去 bak）
@@ -973,11 +1391,13 @@ export class TitanProtocol {
                 } catch {}
 
                 // 全量更新工具包成功后，持久化对齐的引擎版号与就绪状态
-                if (config.expected_engine_version && config.expected_engine_version > 0) {
+                const promotedMeta = this.readToolsVersionMeta(toolsDir);
+                const persistedVer = Math.max(config.expected_engine_version || 0, promotedMeta.extractedVersion || 0);
+                if (persistedVer > 0) {
                     const oldCfg = Db.get<any>(`engine_config_${engine}`) || {};
                     Db.set(`engine_config_${engine}`, {
                         ...oldCfg,
-                        version: config.expected_engine_version,
+                        version: persistedVer,
                         engine_status: 'ready',
                         updated_at: Date.now()
                     });
@@ -1034,7 +1454,7 @@ export class TitanProtocol {
         if (!targetDlls || targetDlls.length === 0) return false;
         const toolsDir = ModeSwitchService.toolsDir;
         for (const dll of targetDlls) {
-            const checkDir = dll.toLowerCase() === 'cloud_redirect.dll'
+            const checkDir = this.isCrOstArtifact(dll)
                 ? ModeSwitchService.ostDir
                 : ModeSwitchService.getActiveRoot(steamPath);
             const deployedDll = path.join(checkDir, dll);
@@ -1047,7 +1467,22 @@ export class TitanProtocol {
                 } catch { return false; }
             }
         }
+        if (!targetDlls.some(d => d.toLowerCase() === 'cloud_redirect_cli.exe')) {
+            const cachedCli = this.findDllInDir(toolsDir, 'cloud_redirect_cli.exe');
+            if (cachedCli && fs.existsSync(cachedCli)) {
+                const deployedCli = path.join(ModeSwitchService.ostDir, 'cloud_redirect_cli.exe');
+                try {
+                    if (!fs.existsSync(deployedCli) || fs.statSync(deployedCli).size !== fs.statSync(cachedCli).size) {
+                        return false;
+                    }
+                } catch { return false; }
+            }
+        }
         if (!fs.existsSync(ModeSwitchService.getActiveTomlPath(steamPath))) return false;
+        const toolsMeta = this.readToolsVersionMeta(toolsDir);
+        if (toolsMeta.version > 0 && toolsMeta.extractedVersion < toolsMeta.version) {
+            return false;
+        }
 
         // 版号对齐校验：若指定了期望版号，且本地记录版号落后，则环境校验失败，强制全量拉取
         if (expectedVersion && expectedVersion > 0) {
@@ -1060,20 +1495,39 @@ export class TitanProtocol {
         return true;
     }
 
-    private static checkToolsCache(toolsDir: string, targetDlls: string[], engine: 'ost' = 'ost', expectedVersion?: number): boolean {
-        if (!fs.existsSync(toolsDir)) return false;
-        for (const dll of targetDlls) {
-            if (!this.findDllInDir(toolsDir, dll)) return false;
+    private static readToolsVersionMeta(toolsDir: string): { version: number; extractedVersion: number; sha256: string } {
+        try {
+            const verFile = path.join(toolsDir, 'tool_version.json');
+            if (!fs.existsSync(verFile)) return { version: 0, extractedVersion: 0, sha256: '' };
+            const data = JSON.parse(fs.readFileSync(verFile, 'utf-8'));
+            const version = Number(data?.version || 0);
+            const extractedVersion = typeof data?.extracted_version === 'number' ? data.extracted_version : version;
+            const sha256 = typeof data?.sha256 === 'string' ? data.sha256.trim().toLowerCase() : '';
+            return { version, extractedVersion, sha256 };
+        } catch {
+            return { version: 0, extractedVersion: 0, sha256: '' };
         }
-        if (!fs.existsSync(path.join(toolsDir, 'opensteamtool.toml'))) return false;
+    }
 
-        // 缓存版号校验：若期望版号高于缓存版号，旧缓存失效
-        if (expectedVersion && expectedVersion > 0) {
+    private static computeFileSha256(filePath: string): Promise<string> {
+        return new Promise((resolve, reject) => {
+            const hash = crypto.createHash('sha256');
+            const stream = fs.createReadStream(filePath);
+            stream.on('data', chunk => hash.update(chunk));
+            stream.on('end', () => resolve(hash.digest('hex').toLowerCase()));
+            stream.on('error', err => reject(err));
+        });
+    }
+
+    private static async isLocalToolZipValid(zipPath: string, expectedSha256?: string): Promise<boolean> {
+        if (!fs.existsSync(zipPath)) return false;
+        const archiveOk = await ArchiveService.test(zipPath);
+        if (!archiveOk) return false;
+        const normalizedExpected = (expectedSha256 || '').trim().toLowerCase();
+        if (normalizedExpected) {
             try {
-                const verFile = path.join(toolsDir, 'tool_version.json');
-                if (!fs.existsSync(verFile)) return false;
-                const cachedVer = JSON.parse(fs.readFileSync(verFile, 'utf-8'))?.version || 0;
-                if (cachedVer < expectedVersion) return false;
+                const actual = await this.computeFileSha256(zipPath);
+                if (actual !== normalizedExpected) return false;
             } catch {
                 return false;
             }
@@ -1081,10 +1535,47 @@ export class TitanProtocol {
         return true;
     }
 
-    private static async downloadWithMirrors(mirrors: string[], dest: string, label: string): Promise<void> {
+    private static atomicCopyFile(srcPath: string, destPath: string): void {
+        const tmpPath = `${destPath}.tmp-${process.pid}-${Date.now()}`;
+        try {
+            fs.copyFileSync(srcPath, tmpPath);
+            fs.renameSync(tmpPath, destPath);
+        } catch (err) {
+            try {
+                if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+            } catch {}
+            throw err;
+        }
+    }
+
+    private static checkToolsCache(toolsDir: string, targetDlls: string[], engine: 'ost' = 'ost', expectedVersion?: number, expectedSha256?: string): boolean {
+        if (!fs.existsSync(toolsDir)) return false;
+        for (const dll of targetDlls) {
+            if (!this.findDllInDir(toolsDir, dll)) return false;
+        }
+        if (!fs.existsSync(path.join(toolsDir, 'opensteamtool.toml'))) return false;
+
+        const verFile = path.join(toolsDir, 'tool_version.json');
+        const meta = this.readToolsVersionMeta(toolsDir);
+        // 若静默预热已缓存新版 tool.zip 但尚未解压，旧散装文件视为过期
+        if (meta.version > 0 && meta.extractedVersion < meta.version) return false;
+
+        // 若后端下发了强 SHA-256 校验值，必须与本地记录一字不差
+        const normalizedSha = (expectedSha256 || '').trim().toLowerCase();
+        if (normalizedSha && meta.sha256 !== normalizedSha) return false;
+
+        // 缓存版号校验：若期望版号高于已解压版号，旧缓存失效
+        if (expectedVersion && expectedVersion > 0) {
+            if (!fs.existsSync(verFile)) return false;
+            if (meta.extractedVersion < expectedVersion) return false;
+        }
+        return true;
+    }
+
+    private static async downloadWithMirrors(mirrors: string[], dest: string, label: string, expectedSha256?: string): Promise<void> {
         if (mirrors.length === 0) throw new Error(`ERR_NO_NODE:${label}`);
         this.broadcast(null, JSON.stringify({ key: 'protocol.STATUS_DOWNLOAD_NODE', params: { node: `NODE_RACING:${mirrors.length}`, label } }), 'download');
-        await RacingDownloader.raceSmallFile(mirrors, { destPath: dest, label });
+        await RacingDownloader.raceSmallFile(mirrors, { destPath: dest, label, expectedSha256 });
     }
 
     private static delay(ms: number): Promise<void> {
@@ -1279,7 +1770,7 @@ export class TitanProtocol {
                 } catch {}
             } else {
                 const lower = entry.name.toLowerCase();
-                if (lower.endsWith('.dll') || lower === 'opensteamtool.toml') {
+                if (lower.endsWith('.dll') || lower === 'opensteamtool.toml' || lower === 'cloud_redirect_cli.exe') {
                     fs.unlinkSync(full);
                 }
             }
@@ -1291,9 +1782,12 @@ export class TitanProtocol {
         stageDir: string,
         toolsDir: string,
         targetDlls: string[],
-        expectedEngineVersion?: number
+        expectedEngineVersion?: number,
+        expectedSha256?: string
     ): Promise<void> {
-        await ArchiveService.extract(zipPath, stageDir);
+        // 按需解压：纯净模式不需要 xinput1_4.dll，直接由 7z 跳过不落盘
+        const needsXinput = targetDlls.some(d => d.toLowerCase() === 'xinput1_4.dll');
+        await ArchiveService.extract(zipPath, stageDir, needsXinput ? {} : { exclude: ['xinput1_4.dll'] });
         for (const dll of targetDlls) {
             if (!this.findDllInDir(stageDir, dll)) {
                 throw new Error('TOOLS_PULL_INCOMPLETE');
@@ -1302,17 +1796,27 @@ export class TitanProtocol {
         if (!fs.existsSync(path.join(stageDir, 'opensteamtool.toml'))) {
             throw new Error('TOOLS_PULL_INCOMPLETE');
         }
+        const existingMeta = this.readToolsVersionMeta(toolsDir);
+        const resolvedVersion = (expectedEngineVersion && expectedEngineVersion > 0)
+            ? expectedEngineVersion
+            : existingMeta.version;
+        const resolvedSha256 = (expectedSha256 || '').trim().toLowerCase() || existingMeta.sha256;
         const destZipPath = path.join(toolsDir, 'tool.zip');
         await this.retryFileOpAsync(() => {
             this.cleanEngineArtifactsInDir(toolsDir);
             fs.cpSync(stageDir, toolsDir, { recursive: true, force: true });
             if (path.resolve(zipPath).toLowerCase() !== path.resolve(destZipPath).toLowerCase()) {
-                fs.copyFileSync(zipPath, destZipPath);
+                this.atomicCopyFile(zipPath, destZipPath);
             }
-            if (expectedEngineVersion && expectedEngineVersion > 0) {
+            if (resolvedVersion > 0 || resolvedSha256) {
                 fs.writeFileSync(
                     path.join(toolsDir, 'tool_version.json'),
-                    JSON.stringify({ version: expectedEngineVersion, ts: Date.now() }),
+                    JSON.stringify({
+                        version: resolvedVersion,
+                        extracted_version: resolvedVersion,
+                        ...(resolvedSha256 ? { sha256: resolvedSha256 } : {}),
+                        ts: Date.now()
+                    }),
                     'utf-8'
                 );
             }

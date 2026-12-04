@@ -70,6 +70,9 @@
                   <span v-if="radarStatus === 'red'" class="text-xs font-mono tracking-wider px-3 py-1 border font-bold" :class="currentTheme === 'paper' ? 'text-[#993e32] bg-[#fbefe9] border-[#e3bcb3] rounded-lg font-semibold' : 'text-rose-500 bg-rose-50 rounded border-rose-200'">
                     DENUVO PROTECTED
                   </span>
+                  <span v-else-if="radarStatus === 'online'" class="text-xs font-mono tracking-wider px-3 py-1 border font-bold" :class="currentTheme === 'paper' ? 'text-[#9a4d1c] bg-[#fdf2e9] border-[#e6c2a3] rounded-lg font-semibold' : 'text-orange-500 bg-orange-50 rounded border-orange-200'">
+                    ONLINE REQUIRED
+                  </span>
                 </div>
                 <h1 
                   class="text-3xl md:text-4xl lg:text-[2.5rem] font-black tracking-tight leading-tight transition-colors"
@@ -133,11 +136,7 @@
                 </div>
 
                 <!-- 资源存量指示器 -->
-                <div v-if="fromSearch && stock === 'hit'" class="mb-5 flex items-center gap-2.5 text-sm font-semibold border px-4 py-2.5 rounded-xl" :class="currentTheme === 'paper' ? 'text-[#3f5b32] bg-[#eef4e8] border-[#c7d8b8]' : 'text-emerald-600 bg-emerald-50 border-emerald-200 rounded-lg'">
-                  <span class="w-2.5 h-2.5 rounded-full" :class="currentTheme === 'paper' ? 'bg-[#5c7d4c]' : 'bg-emerald-500 shadow-[0_0_8px_rgba(52,211,153,0.8)]'"></span>
-                  <span>{{ t('detail.stockHit') }}</span>
-                </div>
-                <div v-else-if="fromSearch && stock === 'restocking'" class="mb-5 flex items-center gap-2.5 text-sm font-semibold border px-4 py-2.5 rounded-xl" :class="currentTheme === 'paper' ? 'text-[#7d5619] bg-[#fbf3df] border-[#e4cca0]' : 'text-amber-600 bg-amber-50 border-amber-200 rounded-lg'">
+                <div v-if="fromSearch && stock === 'restocking'" class="mb-5 flex items-center gap-2.5 text-sm font-semibold border px-4 py-2.5 rounded-xl" :class="currentTheme === 'paper' ? 'text-[#7d5619] bg-[#fbf3df] border-[#e4cca0]' : 'text-amber-600 bg-amber-50 border-amber-200 rounded-lg'">
                   <span class="w-2.5 h-2.5 rounded-full animate-pulse" :class="currentTheme === 'paper' ? 'bg-[#a87628]' : 'bg-amber-500'"></span>
                   <span>{{ t('detail.stockRestocking') }}</span>
                 </div>
@@ -156,6 +155,18 @@
                     {{ t('detail.radarDenuvoTitle') }}
                   </div>
                   <div class="text-sm leading-relaxed" :class="currentTheme === 'paper' ? 'text-[#7c342a]' : currentTheme === 'anime' ? 'text-rose-700' : 'text-rose-300/80'">{{ t('detail.radarDenuvoDesc') }}</div>
+                </div>
+
+                <!-- 雷达排障警示 - 全程联网/联机验证 -->
+                <div v-else-if="radarStatus === 'online'" class="mb-6 p-5" :class="currentTheme === 'paper' ? 'bg-[#fdf2e9] border border-[#e6c2a3] rounded-xl' : currentTheme === 'anime' ? 'bg-orange-50 border border-orange-200 rounded-lg' : 'bg-orange-500/10 border border-orange-500/25 rounded-lg'">
+                  <div class="text-base font-bold flex items-center gap-2.5 mb-1.5" :class="currentTheme === 'paper' ? 'text-[#9a4d1c]' : 'text-orange-500'">
+                    <span class="relative flex h-3 w-3">
+                      <span class="animate-ping absolute inline-flex h-full w-full rounded-full opacity-75" :class="currentTheme === 'paper' ? 'bg-[#c96a2b]' : 'bg-orange-400'"></span>
+                      <span class="relative inline-flex rounded-full h-3 w-3" :class="currentTheme === 'paper' ? 'bg-[#c96a2b]' : 'bg-orange-500'"></span>
+                    </span>
+                    {{ t('detail.radarOnlineTitle') }}
+                  </div>
+                  <div class="text-sm leading-relaxed" :class="currentTheme === 'paper' ? 'text-[#7a3f19]' : currentTheme === 'anime' ? 'text-orange-700' : 'text-orange-300/85'">{{ t('detail.radarOnlineDesc') }}</div>
                 </div>
 
                 <!-- 雷达排障警示 - 黄 (100%保留原版经典黄框体系，字号加大，纯净桌面端无冗余按钮) -->
@@ -200,6 +211,34 @@
                     : 'rounded bg-white/[0.02] border border-white/[0.06] text-[#64748b] hover:text-[#00f3ff] hover:border-[#00f3ff]/30'"
                 >
                   #{{ tag }}
+                </span>
+                <span
+                  v-if="cnSupportLabel"
+                  class="px-3 py-1.5 text-sm transition-colors font-mono"
+                  :class="tcdbCnSupport === 0
+                    ? (currentTheme === 'paper'
+                        ? 'rounded-lg bg-[#f6f0e1] border border-[rgba(90,78,56,0.13)] text-[#8c816d]'
+                        : currentTheme === 'anime'
+                        ? 'rounded bg-[#f8f5ff] border border-[#e2d4f0] text-[#7c728f]'
+                        : 'rounded bg-white/[0.02] border border-white/[0.06] text-[#64748b]')
+                    : (currentTheme === 'paper'
+                        ? 'rounded-lg bg-[#eef4e8] border border-[#c7d8b8] text-[#3f5b32] font-semibold'
+                        : currentTheme === 'anime'
+                        ? 'rounded bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold'
+                        : 'rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 font-semibold')"
+                >
+                  {{ cnSupportLabel }}
+                </span>
+                <span
+                  v-if="tcdbReviewPct !== null && tcdbReviewPct > 0"
+                  class="px-3 py-1.5 text-sm transition-colors font-mono"
+                  :class="currentTheme === 'paper'
+                    ? 'rounded-lg bg-[#fbf3df] border border-[#e4cca0] text-[#7d5619] font-semibold'
+                    : currentTheme === 'anime'
+                    ? 'rounded bg-amber-50 border border-amber-200 text-amber-700 font-semibold'
+                    : 'rounded bg-[#00f3ff]/10 border border-[#00f3ff]/25 text-[#00f3ff] font-semibold'"
+                >
+                  {{ t('detail.reviewRate', { pct: tcdbReviewPct }) }}
                 </span>
               </div>
             </div>
@@ -437,8 +476,7 @@
                     </div>
 
                     <!-- 节点下载列表 -->
-                    <div v-else class="space-y-2.5 max-h-[240px] overflow-y-auto custom-scrollbar pr-1">
-                      <div class="text-xs font-bold uppercase tracking-wider mb-2.5" :class="currentTheme === 'paper' ? 'text-[#353024] font-semibold' : currentTheme === 'anime' ? 'text-[#1e192b]' : 'text-[#64748b]'">{{ t('detail.availableNodes') }}</div>
+                    <div v-else-if="displayMirrors.length > 0" class="space-y-2.5 max-h-[240px] overflow-y-auto custom-scrollbar pr-1">
                       <button
                         v-for="m in displayMirrors"
                         :key="m.id || m.url"
@@ -524,6 +562,8 @@ const props = defineProps<{
   idShort?: string
   type?: string
   stock?: string
+  cnSupport?: number
+  reviewPct?: number
   fromSearch?: boolean
   votes?: { up: number; down: number }
   notice?: { text: string; level?: string } | string
@@ -601,6 +641,33 @@ const hasVoted = ref(false)
 const checkVotedStatus = () => {
   if (!effectiveAppId.value) return
   hasVoted.value = !!localStorage.getItem(`tc_voted_${effectiveAppId.value}`)
+}
+
+const tcdbCnSupport = ref<number | null>(typeof props.cnSupport === 'number' ? props.cnSupport : null)
+const tcdbReviewPct = ref<number | null>(typeof props.reviewPct === 'number' ? props.reviewPct : null)
+
+const cnSupportLabel = computed(() => {
+  if (tcdbCnSupport.value === null) return ''
+  if (tcdbCnSupport.value === 3) return t('detail.langCnBoth')
+  if (tcdbCnSupport.value === 1) return t('detail.langCnSimp')
+  if (tcdbCnSupport.value === 2) return t('detail.langCnTrad')
+  return t('detail.langCnNone')
+})
+
+const loadTcdbMetaFromServer = async () => {
+  tcdbCnSupport.value = typeof props.cnSupport === 'number' ? props.cnSupport : null
+  tcdbReviewPct.value = typeof props.reviewPct === 'number' ? props.reviewPct : null
+  if (tcdbCnSupport.value !== null && tcdbReviewPct.value !== null) return
+  if (!effectiveAppId.value || !/^\d+$/.test(effectiveAppId.value)) return
+  try {
+    if (window.electron?.invoke) {
+      const res = await window.electron.invoke('sys:get-tcdb-meta', effectiveAppId.value)
+      if (res?.success && res.meta) {
+        tcdbCnSupport.value = typeof res.meta.cn_support === 'number' ? res.meta.cn_support : null
+        tcdbReviewPct.value = typeof res.meta.review_pct === 'number' ? res.meta.review_pct : null
+      }
+    }
+  } catch {}
 }
 
 const loadVotesFromServer = async () => {
@@ -1038,6 +1105,7 @@ async function triggerDownload(mirror: any) {
 onMounted(() => {
   searchStore.initRadar()
   loadVotesFromServer()
+  loadTcdbMetaFromServer()
   window.electron.invoke('sys:get-config', 'copy_guide').then((g: any) => {
     if (g && typeof g === 'object' && g.title) copyGuide.value = g
   }).catch(() => {})
@@ -1069,6 +1137,7 @@ watch(isOpen, (val) => {
   if (val) {
     searchStore.initRadar()
     loadVotesFromServer()
+    loadTcdbMetaFromServer()
   }
 })
 
@@ -1076,6 +1145,7 @@ watch(isOpen, (val) => {
 watch(effectiveAppId, () => {
   resetDeploymentState()
   loadVotesFromServer()
+  loadTcdbMetaFromServer()
 })
 
 onUnmounted(() => {

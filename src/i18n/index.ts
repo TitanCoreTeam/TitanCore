@@ -183,6 +183,7 @@ const ERROR_CODE_MAP: Record<string, string> = {
   'DIAG_ADVICE_ALL_OK': 'diag.adviceAllOk',
   'DIAG_ENGINE_CONFLICT': 'diag.engineConflictName',
   'DIAG_ENGINE_CONFLICTED': 'diag.engineConflicted',
+  'DIAG_ENGINE_EXTERNAL_WARN': 'diag.engineExternalWarn',
   'DIAG_ENGINE_CLEAN': 'diag.engineClean',
   'DIAG_TC_INSTALL_DIR': 'diag.tcInstallDirName',
   'DIAG_TC_DIR_PROTECTED_WARN': 'diag.tcDirProtectedWarn',
@@ -229,6 +230,21 @@ const ERROR_CODE_MAP: Record<string, string> = {
   'ERR_NO_URLS': 'errors.noUrls',
   'ERR_OPEN_EXTERNAL_FAILED': 'errors.openExternalFailed',
   'ERR_RACE_ALL_FAILED': 'errors.raceAllFailed',
+  'ERR_TLS_CERT_ALTNAME_INVALID': 'errors.tlsCertMismatch',
+  'CERT_HAS_EXPIRED': 'errors.tlsCertMismatch',
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE': 'errors.tlsCertMismatch',
+  'DEPTH_ZERO_SELF_SIGNED_CERT': 'errors.tlsCertMismatch',
+  'ERR_TLS_CERT_SIGNATURE_ALGORITHM_UNSUPPORTED': 'errors.tlsCertMismatch',
+  'TIMEOUT': 'errors.mirrorTimeout',
+  'ETIMEDOUT': 'errors.mirrorTimeout',
+  'ESOCKETTIMEDOUT': 'errors.mirrorTimeout',
+  'ECONNABORTED': 'errors.mirrorTimeout',
+  'ECONNRESET': 'errors.mirrorConnReset',
+  'ECONNREFUSED': 'errors.mirrorConnReset',
+  'EPIPE': 'errors.mirrorConnReset',
+  'ERR_STREAM_PREMATURE_CLOSE': 'errors.mirrorConnReset',
+  'ENOTFOUND': 'errors.mirrorDnsFail',
+  'EAI_AGAIN': 'errors.mirrorDnsFail',
   'ERR_SHA256_MISMATCH': 'errors.sha256Mismatch',
   'ERR_INVALID_ZIP_HEADER': 'errors.invalidZipHeader',
   'ERR_INVALID_ENTRY': 'errors.invalidEntry',
@@ -243,6 +259,7 @@ const ERROR_CODE_MAP: Record<string, string> = {
   'TOOLS_PULL_FAIL': 'errors.toolsPullFail',
   'TOOLS_PULL_INCOMPLETE': 'errors.toolsPullIncomplete',
   'TOOLS_MISSING': 'errors.toolsMissing',
+  'ERR_CONFLICT_STILL_ACTIVE': 'errors.conflictStillActive',
   'DEPLOY_FAIL': 'errors.deployFail',
   'DEPLOY_TRIGGER_MISSING': 'errors.deployTriggerMissing',
   'DEPLOY_IN_PROGRESS': 'errors.deployInProgress',
@@ -292,7 +309,33 @@ const SUCCESS_CODE_MAP: Record<string, string> = {
   'SUCCESS_ENGINE_UPDATED': 'errors.engineUpdatedTpl',
   'SUCCESS_ENGINE_AUTO': 'errors.engineAutoMode',
   'SUCCESS_ENGINE_MANUAL': 'errors.engineManualModeTpl',
-  'SUCCESS_REDEEM': 'errors.redeemSuccess'
+  'SUCCESS_REDEEM': 'errors.redeemSuccess',
+  'SUCCESS_FORCE_RESTORE_PARTIAL': 'settings.maintain.restorePartialDesc'
+}
+
+function formatRaceMirrorDetails(detailInfo: string): string {
+  const parts = detailInfo.split(',').map(s => s.trim()).filter(Boolean)
+  if (parts.length === 0) return detailInfo
+  const translated = parts.map(part => {
+    const m = part.match(/^(#\d+):(.+)$/)
+    if (!m) {
+      const upper = part.toUpperCase()
+      return ERROR_CODE_MAP[upper] ? t(upper) : part
+    }
+    const label = m[1]
+    const rawCode = m[2].trim()
+    const upper = rawCode.toUpperCase()
+    const reason = ERROR_CODE_MAP[upper] ? t(upper) : rawCode
+    return { label, reason }
+  })
+  const objItems = translated.filter((x): x is { label: string; reason: string } => typeof x !== 'string')
+  if (objItems.length === translated.length && objItems.length > 1) {
+    const uniqueReasons = new Set(objItems.map(x => x.reason))
+    if (uniqueReasons.size === 1) {
+      return objItems[0].reason
+    }
+  }
+  return translated.map(x => (typeof x === 'string' ? x : `${x.label}:${x.reason}`)).join(', ')
 }
 
 export function t(key: string, fallback?: string): string
@@ -380,7 +423,9 @@ export function t(key: string, paramsOrFallback?: Record<string, any> | string, 
   let result = val || fallback || actualKey
   if (hasDetails && typeof result === 'string' && !result.includes('{detail}') && !result.includes('{node}') && !result.includes('{code}')) {
     const [detailHead] = detailInfo.split(':')
-    const displayDetail = (ERROR_CODE_MAP[detailHead] || SUCCESS_CODE_MAP[detailHead]) ? t(detailInfo) : detailInfo
+    const displayDetail = actualKey === 'errors.raceAllFailed'
+      ? formatRaceMirrorDetails(detailInfo)
+      : ((ERROR_CODE_MAP[detailHead] || SUCCESS_CODE_MAP[detailHead]) ? t(detailInfo) : detailInfo)
     result = `${result} (${displayDetail})`
   }
 

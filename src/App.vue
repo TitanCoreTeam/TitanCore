@@ -233,72 +233,185 @@
   </div>
 
   <!-- 欢迎引导弹窗 -->
-  <BaseModal :visible="showWelcomeModal" @close="handleWelcomeComplete">
-    <div 
-      class="welcome-modal-content relative w-full max-w-xl rounded-xl overflow-hidden flex flex-col transition-all"
-      :class="currentTheme === 'paper'
-        ? 'bg-[#fffdf7]/98 border border-[rgba(90,78,56,0.14)] shadow-[0_24px_60px_-14px_rgba(62,54,38,0.22)] text-[#353024]'
-        : currentTheme === 'minimal' 
-        ? 'bg-[#0b101b]/95 border border-white/20 shadow-[0_24px_60px_rgba(0,0,0,0.85)] text-white rounded-2xl' 
-        : 'bg-[#0a0a0a] border border-white/[0.08] shadow-[0_16px_48px_rgba(0,0,0,0.8)] text-white'"
-    >
+  <BaseModal :visible="showWelcomeModal" @close="handleWelcomeComplete" containerClass="w-[min(92vw,46rem)] mx-4 max-h-[90vh] overflow-y-auto scrollbar-hide">
+    <div class="welcome-modal-content relative p-6 sm:p-8 flex flex-col gap-5">
       <div
-        class="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent to-transparent pointer-events-none"
-        :class="currentTheme === 'paper' ? 'via-[#667b48]/45' : currentTheme === 'minimal' ? 'via-white/50' : 'via-[#00f3ff]/40'"
+        class="absolute top-0 left-6 right-6 h-px bg-gradient-to-r from-transparent to-transparent pointer-events-none"
+        :class="currentTheme === 'paper' ? 'via-[#667b48]/40' : currentTheme === 'anime' ? 'via-[#ff7eb3]/50' : currentTheme === 'minimal' ? 'via-[#bae6fd]/45' : 'via-[#00f3ff]/40'"
       ></div>
 
-      <div class="relative p-9 flex flex-col items-center text-center gap-6">
+      <!-- 顶部品牌问候 -->
+      <div class="flex items-center gap-4">
         <div
-          class="w-16 h-16 rounded-lg border-2 flex items-center justify-center text-2xl font-black font-code"
+          class="w-[3.25rem] h-[3.25rem] rounded-2xl border flex items-center justify-center text-lg font-black tracking-tight flex-shrink-0"
           :class="currentTheme === 'paper'
-            ? 'border-[#c7d8b8] bg-[#eef4e8] text-[#3f5b32] shadow-sm'
-            : 'border-[#00f3ff]/30 text-[#00f3ff] shadow-[0_0_24px_rgba(0,243,255,0.15)]'"
+            ? 'bg-[#eef4e8] border-[#c7d8b8] text-[#3f5b32]'
+            : currentTheme === 'anime'
+            ? 'bg-[#fff0f6] border-[#ffb8d5] text-[#d63b7c]'
+            : currentTheme === 'minimal'
+            ? 'bg-gradient-to-br from-white/[0.12] to-[#bae6fd]/[0.08] border-white/20 text-[#e0f2fe] shadow-[inset_0_1px_0_rgba(255,255,255,0.28)]'
+            : 'bg-[#00f3ff]/10 border-[#00f3ff]/30 text-[#00f3ff]'"
         >
           TC
         </div>
-
-        <div class="space-y-1.5">
-          <h2 class="text-xl font-black tracking-wide" :class="currentTheme === 'paper' ? 'text-[#353024]' : 'text-white'">TitanCore</h2>
-          <p class="font-code text-xs tracking-[0.2em]" :class="currentTheme === 'paper' ? 'text-[#9b917e]' : 'text-zinc-500'">NEURAL LINK READY</p>
-        </div>
-
-        <div class="w-12 h-px" :class="currentTheme === 'paper' ? 'bg-[#667b48]/35' : 'bg-[#00f3ff]/30'"></div>
-
-        <div
-          class="w-full rounded-lg border p-4 text-left space-y-2.5"
-          :class="currentTheme === 'paper'
-            ? 'bg-[#f6f0e1] border-[rgba(90,78,56,0.13)]'
-            : 'bg-white/[0.02] border-white/[0.06]'"
-        >
-          <p class="text-sm flex items-center gap-2.5" :class="currentTheme === 'paper' ? 'text-[#6b6251]' : 'text-zinc-400'">
-            <span class="w-[5px] h-[5px] rounded-full" :class="currentTheme === 'paper' ? 'bg-[#667b48]' : 'bg-[#00f3ff] shadow-[0_0_6px_rgba(0,243,255,0.5)]'"></span>
-            {{ t('welcome.firstLogin') }}
-          </p>
-          <p class="text-sm flex items-center gap-2.5" :class="currentTheme === 'paper' ? 'text-[#6b6251]' : 'text-zinc-400'">
-            <span class="w-[5px] h-[5px] rounded-full" :class="currentTheme === 'paper' ? 'bg-[#667b48]' : 'bg-[#00f3ff] shadow-[0_0_6px_rgba(0,243,255,0.5)]'"></span>
-            {{ t('welcome.switchSettings') }}
-          </p>
-          <p class="text-sm flex items-center gap-2.5" :class="currentTheme === 'paper' ? 'text-[#6b6251]' : 'text-zinc-400'">
-            <span class="w-[5px] h-[5px] rounded-full" :class="currentTheme === 'paper' ? 'bg-[#667b48]' : 'bg-[#00f3ff] shadow-[0_0_6px_rgba(0,243,255,0.5)]'"></span>
-            {{ t('welcome.browseDiscovery') }}
+        <div class="min-w-0">
+          <h2
+            class="text-2xl font-bold tracking-wide leading-tight"
+            :class="currentTheme === 'paper' ? 'text-[#353024]' : currentTheme === 'anime' ? 'text-[#4a2c40]' : 'text-white'"
+          >
+            TitanCore
+          </h2>
+          <p
+            class="text-[0.9375rem] mt-1"
+            :class="currentTheme === 'paper' ? 'text-[#6b6251]' : currentTheme === 'anime' ? 'text-[#8c627b]' : 'text-slate-400'"
+          >
+            {{ t('welcome.subtitle') }}
           </p>
         </div>
-
-        <button
-          @click="handleWelcomeComplete"
-          class="w-full h-11 border font-medium text-sm tracking-[0.15em] rounded-lg transition-all"
-          :class="currentTheme === 'paper'
-            ? 'bg-[#667b48] hover:bg-[#56693b] text-[#fffdf7] border-[#56693b] shadow-[0_4px_12px_rgba(102,123,72,0.24)]'
-            : 'bg-[#00f3ff]/[0.08] hover:bg-[#00f3ff]/[0.15] text-[#00f3ff] border-[#00f3ff]/30 hover:shadow-[0_0_24px_rgba(0,243,255,0.15)]'"
-        >
-          {{ t('welcome.initNeuralLink') }}
-        </button>
       </div>
+
+      <!-- 模块1：当前默认主题状态 -->
+      <div
+        class="rounded-2xl border px-5 py-3.5 flex items-center justify-between gap-3 flex-wrap"
+        :class="currentTheme === 'paper'
+          ? 'bg-[#f6f0e1] border-[rgba(90,78,56,0.13)]'
+          : currentTheme === 'anime'
+          ? 'bg-[#fff7fa] border-[#ffd6e7]'
+          : currentTheme === 'minimal'
+          ? 'bg-white/[0.04] border-white/[0.10]'
+          : 'bg-white/[0.03] border-white/[0.08]'"
+      >
+        <div class="flex items-center gap-3">
+          <span
+            class="text-[0.9375rem] font-medium"
+            :class="currentTheme === 'paper' ? 'text-[#6b6251]' : currentTheme === 'anime' ? 'text-[#8c627b]' : 'text-slate-400'"
+          >
+            {{ t('welcome.themeSectionLabel') }}
+          </span>
+          <span
+            class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-[0.9375rem] font-semibold border"
+            :class="currentTheme === 'paper'
+              ? 'bg-[#fffdf7] border-[#d4b77b] text-[#352d1e]'
+              : currentTheme === 'anime'
+              ? 'bg-white border-[#ffb8d5] text-[#d63b7c]'
+              : currentTheme === 'minimal'
+              ? 'bg-[#04060b]/80 border-[#bae6fd]/35 text-[#e0f2fe]'
+              : 'bg-black/60 border-[#00f3ff]/35 text-[#00f3ff]'"
+          >
+            <span
+              class="w-2 h-2 rounded-full"
+              :class="currentTheme === 'paper' ? 'bg-[#667b48]' : currentTheme === 'anime' ? 'bg-[#ff7eb3]' : currentTheme === 'minimal' ? 'bg-[#bae6fd]' : 'bg-[#00f3ff]'"
+            ></span>
+            {{ t('welcome.themeDefaultName') }}
+          </span>
+        </div>
+        <span
+          class="text-[0.9375rem]"
+          :class="currentTheme === 'paper' ? 'text-[#6b6251]' : currentTheme === 'anime' ? 'text-[#8c627b]' : 'text-slate-300'"
+        >
+          {{ t('welcome.themeSwitchHint') }}
+        </span>
+      </div>
+
+      <!-- 模块2：核心功能概览 -->
+      <div class="space-y-2.5">
+        <div
+          class="text-[0.9375rem] font-semibold tracking-wider"
+          :class="currentTheme === 'paper' ? 'text-[#6b6251]' : currentTheme === 'anime' ? 'text-[#8c627b]' : 'text-slate-400'"
+        >
+          {{ t('welcome.featuresTitle') }}
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div
+            v-for="(featKey, idx) in ['welcome.feature1', 'welcome.feature2', 'welcome.feature3', 'welcome.feature4']"
+            :key="featKey"
+            class="rounded-2xl border px-4 py-3.5 flex items-center gap-3 text-base leading-snug"
+            :class="currentTheme === 'paper'
+              ? 'bg-[#f6f0e1]/80 border-[rgba(90,78,56,0.12)] text-[#353024]'
+              : currentTheme === 'anime'
+              ? 'bg-[#fff7fa] border-[#ffd6e7] text-[#4a2c40]'
+              : currentTheme === 'minimal'
+              ? 'bg-white/[0.035] border-white/[0.09] text-slate-200'
+              : 'bg-white/[0.03] border-white/[0.08] text-zinc-200'"
+          >
+            <span
+              class="w-7 h-7 rounded-lg flex items-center justify-center text-sm font-bold flex-shrink-0"
+              :class="currentTheme === 'paper'
+                ? 'bg-[#eef4e8] text-[#3f5b32]'
+                : currentTheme === 'anime'
+                ? 'bg-[#ffe4ef] text-[#d63b7c]'
+                : currentTheme === 'minimal'
+                ? 'bg-[#bae6fd]/15 text-[#bae6fd]'
+                : 'bg-[#00f3ff]/15 text-[#00f3ff]'"
+            >
+              {{ idx + 1 }}
+            </span>
+            <span>{{ t(featKey) }}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 模块3：3 步极简上手 -->
+      <div
+        class="rounded-2xl border px-5 py-4 space-y-2.5"
+        :class="currentTheme === 'paper'
+          ? 'bg-[#f6f0e1] border-[rgba(90,78,56,0.13)]'
+          : currentTheme === 'anime'
+          ? 'bg-[#fff7fa] border-[#ffd6e7]'
+          : currentTheme === 'minimal'
+          ? 'bg-white/[0.04] border-white/[0.10]'
+          : 'bg-white/[0.03] border-white/[0.08]'"
+      >
+        <div
+          class="text-[0.9375rem] font-semibold tracking-wider"
+          :class="currentTheme === 'paper' ? 'text-[#3f5b32]' : currentTheme === 'anime' ? 'text-[#d63b7c]' : currentTheme === 'minimal' ? 'text-[#bae6fd]' : 'text-[#00f3ff]'"
+        >
+          {{ t('welcome.guideTitle') }}
+        </div>
+        <div class="space-y-2">
+          <div
+            v-for="(stepKey, idx) in ['welcome.step1', 'welcome.step2', 'welcome.step3']"
+            :key="stepKey"
+            class="flex items-center gap-3 text-[0.9375rem] sm:text-base leading-snug"
+            :class="currentTheme === 'paper' ? 'text-[#353024]' : currentTheme === 'anime' ? 'text-[#4a2c40]' : 'text-slate-200'"
+          >
+            <span
+              class="w-6 h-6 rounded-md flex items-center justify-center text-xs font-bold flex-shrink-0"
+              :class="currentTheme === 'paper'
+                ? 'bg-[#eef4e8] text-[#3f5b32]'
+                : currentTheme === 'anime'
+                ? 'bg-[#ffe4ef] text-[#d63b7c]'
+                : currentTheme === 'minimal'
+                ? 'bg-[#bae6fd]/15 text-[#bae6fd]'
+                : 'bg-[#00f3ff]/15 text-[#00f3ff]'"
+            >
+              {{ idx + 1 }}
+            </span>
+            <span>{{ t(stepKey) }}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 底部确认按钮 -->
+      <button
+        type="button"
+        @click="handleWelcomeComplete"
+        class="w-full h-12 rounded-2xl border font-bold text-[1.0625rem] tracking-wider transition-all duration-200 cursor-pointer active:scale-[0.99]"
+        :class="currentTheme === 'paper'
+          ? 'bg-[#667b48] hover:bg-[#56693b] text-[#fffdf7] border-[#56693b] shadow-[0_4px_12px_rgba(102,123,72,0.24)]'
+          : currentTheme === 'anime'
+          ? 'bg-gradient-to-r from-[#ff7eb3] to-[#ff94c2] hover:brightness-105 text-white border-[#ffffff]/80 shadow-[0_6px_18px_rgba(255,126,179,0.32)]'
+          : currentTheme === 'minimal'
+          ? 'bg-gradient-to-r from-white/95 to-[#bae6fd]/95 hover:brightness-105 text-[#04060b] border-white/80 shadow-[0_8px_24px_rgba(186,230,253,0.18)]'
+          : 'bg-[#00f3ff]/[0.12] hover:bg-[#00f3ff]/[0.20] text-[#00f3ff] border-[#00f3ff]/35'"
+      >
+        {{ t('welcome.initNeuralLink') }}
+      </button>
     </div>
   </BaseModal>
 
   <!-- 引擎更新弹窗 -->
-  <BaseModal :visible="showEngineUpdateModal" @close="showEngineUpdateModal = false">
+  <BaseModal :visible="showEngineUpdateModal" @close="handleEngineUpdateModalClose">
     <div 
       class="relative w-full max-w-md rounded-3xl overflow-hidden flex flex-col shadow-2xl transition-all"
       :class="currentTheme === 'anime' 
@@ -341,7 +454,7 @@
 
         <div class="flex gap-3 pt-1">
           <button 
-            @click="showEngineUpdateModal = false" 
+            @click="handleEngineUpdateModalClose" 
             :disabled="isUpdatingEngine" 
             class="flex-1 h-10 border rounded-full font-semibold text-sm transition-all disabled:opacity-50"
             :class="currentTheme === 'anime' ? 'bg-[#fff5f9] border-[#ffd6e7] text-[#7a4e6b] hover:bg-[#ffe8f2] hover:text-[#d63b7c]' : (currentTheme === 'paper' ? 'bg-[#f6f0e1] border-[rgba(90,78,56,0.16)] text-[#6b6251] hover:text-[#353024] hover:bg-[#f6ebd0] rounded-xl' : 'border-white/15 bg-white/[0.06] text-zinc-300 hover:bg-white/[0.12] hover:text-white')"
@@ -516,7 +629,10 @@ const onCustomCursorPointerDown = (e: MouseEvent) => {
   }
 }
 const onCustomCursorPointerUp = () => {
-  document.documentElement.classList.remove('paper-cursor-down', 'sakura-cursor-down')
+  const { classList } = document.documentElement
+  if (classList.contains('paper-cursor-down') || classList.contains('sakura-cursor-down')) {
+    classList.remove('paper-cursor-down', 'sakura-cursor-down')
+  }
 }
 let customCursorListenersActive = false
 const syncPaperCursorState = () => {
@@ -572,6 +688,7 @@ const showBootSplash = ref(true)
 const showEngineUpdateModal = ref(false)
 const isUpdatingEngine = ref(false)
 const engineUpdateInfo = ref({ version: 0, engine: '' })
+const hasCheckedFmvUpdate = ref(false)
 
 // 顶栏任务状态
 const latestActiveTask = computed(() => {
@@ -684,21 +801,10 @@ const winControl = {
     if (minimizePending) return
     minimizePending = true
     onCustomCursorPointerUp()
-    const active = document.activeElement as HTMLElement | null
-    if (active && typeof active.blur === 'function') active.blur()
-    const flushMinimize = () => {
-      if (!minimizePending) return
+    window.electron?.window?.min?.()
+    setTimeout(() => {
       minimizePending = false
-      window.electron?.window?.min?.()
-    }
-    // Wait two frames (with a short fallback) so :active/cursor repaints settle before OS minimize
-    const fallbackTimer = setTimeout(flushMinimize, 48)
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        clearTimeout(fallbackTimer)
-        flushMinimize()
-      })
-    })
+    }, 120)
   },
   max: () => window.electron?.window?.max?.(),
   close: () => window.electron?.window?.close?.()
@@ -947,7 +1053,8 @@ const executeEngineUpdate = async () => {
     const res = await window.electron.invoke('engine:apply-latest-update')
     if (res?.success) {
       showEngineUpdateModal.value = false
-      Swal.fire({ title: t('app.engineUpdateSuccess'), text: t(res.msg), icon: 'success', background: isPaper ? '#fffdf7' : '#121212', color: isPaper ? '#353024' : '#00f3ff', timer: 3000, showConfirmButton: false })
+      await Swal.fire({ title: t('app.engineUpdateSuccess'), text: t(res.msg), icon: 'success', background: isPaper ? '#fffdf7' : '#121212', color: isPaper ? '#353024' : '#00f3ff', timer: 3000, showConfirmButton: false })
+      setTimeout(() => checkFmvEngineUpdate(), 300)
     } else {
       Swal.fire({ title: t('app.overwriteFailed'), text: res?.msg ? t(res.msg) : t('app.unknownBlock'), icon: 'error', background: isPaper ? '#fffdf7' : '#121212', color: isPaper ? '#353024' : '#fff', confirmButtonColor: isPaper ? '#ba5243' : '#ef4444' })
     }
@@ -955,6 +1062,99 @@ const executeEngineUpdate = async () => {
     Swal.fire({ title: t('app.systemError'), text: e.message, icon: 'error', background: isPaper ? '#fffdf7' : '#121212', color: isPaper ? '#353024' : '#fff', confirmButtonColor: isPaper ? '#ba5243' : '#ef4444' })
   } finally {
     isUpdatingEngine.value = false
+  }
+}
+
+const isAnyUpdateOrExpModalBusy = (): boolean => {
+  return (
+    showAppUpdateModal.value ||
+    showEngineUpdateModal.value ||
+    showUpdateCountdown.value ||
+    isUpdatingEngine.value ||
+    !!(window as any).__titanExpModalOpen ||
+    Swal.isVisible()
+  )
+}
+
+const handleEngineUpdateModalClose = () => {
+  showEngineUpdateModal.value = false
+  setTimeout(() => checkFmvEngineUpdate(), 300)
+}
+
+const checkFmvEngineUpdate = async () => {
+  if (hasCheckedFmvUpdate.value || (window as any).__titanFmvCheckedThisSession) return
+  if (isAnyUpdateOrExpModalBusy()) return
+  hasCheckedFmvUpdate.value = true
+  try {
+    const enabled = await window.electron.invoke('sys:get-config', 'pref_enable_fmv_engine')
+    if (!enabled) return
+
+    const res = await window.electron.invoke('tools:fmv-check-update')
+    if (!res?.checked || !res?.hasUpdate) return
+    if (isAnyUpdateOrExpModalBusy()) return
+
+    const isPaper = currentTheme.value === 'paper'
+    const isAnime = currentTheme.value === 'anime'
+    const bg = isPaper ? '#fffdf7' : (isAnime ? '#fffcfd' : '#121212')
+    const fg = isPaper ? '#353024' : (isAnime ? '#4a2c40' : '#ffffff')
+
+    const verLabel = res.remoteVersion ? ` v${res.remoteVersion}` : ''
+    const sizeText = res.remoteSize > 0 ? ` (${(res.remoteSize / 1024).toFixed(0)} KB)` : ''
+    const detail = res.reason === 'missing_files'
+      ? `检测到影游兼容引擎部分组件缺失，需要重新拉取完整包${verLabel}${sizeText}。`
+      : `检测到影游兼容引擎新版本${verLabel}${sizeText}（含最新游戏兼容规则），建议更新后继续游玩。`
+
+    const choice = await Swal.fire({
+      title: res.reason === 'missing_files' ? '影游兼容引擎需要修复' : '发现影游兼容引擎更新',
+      text: detail,
+      icon: 'info',
+      showCancelButton: true,
+      confirmButtonText: '立即更新',
+      cancelButtonText: '稍后再说',
+      background: bg,
+      color: fg,
+      confirmButtonColor: isPaper ? '#667b48' : (isAnime ? '#ff7eb3' : '#00f3ff')
+    })
+
+    if (!choice.isConfirmed) return
+
+    Swal.fire({
+      title: '正在更新影游兼容引擎...',
+      text: '请稍候，正在下载并校验组件完整性',
+      allowOutsideClick: false,
+      allowEscapeKey: false,
+      didOpen: () => Swal.showLoading(),
+      background: bg,
+      color: fg
+    })
+
+    const installRes = await window.electron.invoke('tools:fmv-install', true)
+    if (installRes?.success) {
+      Swal.fire({
+        title: '影游兼容引擎已更新',
+        text: installRes.version ? `当前版本 v${installRes.version}` : '组件校验通过，已可直接使用。',
+        icon: 'success',
+        background: bg,
+        color: isPaper ? '#353024' : (isAnime ? '#4a2c40' : '#00f3ff'),
+        timer: 2500,
+        showConfirmButton: false
+      })
+    } else {
+      const errRaw = String(installRes?.error || '未知错误')
+      const errText = errRaw.includes('ERR_FMV_FILE_LOCKED')
+        ? '检测到影游正在运行并占用组件文件，请先关闭游戏后再尝试更新'
+        : errRaw
+      Swal.fire({
+        title: '影游兼容引擎更新失败',
+        text: errText,
+        icon: 'error',
+        background: bg,
+        color: fg,
+        confirmButtonColor: isPaper ? '#ba5243' : (isAnime ? '#ff7eb3' : '#ef4444')
+      })
+    }
+  } catch (e) {
+    console.warn('[App] FMV 引擎更新检测跳过:', e)
   }
 }
 
@@ -1007,9 +1207,12 @@ const checkEngineUpdate = async () => {
         engine: currentEngine
       }
       showEngineUpdateModal.value = true
+    } else {
+      await checkFmvEngineUpdate()
     }
   } catch (e) {
     console.warn('[App] 引擎更新检测失败:', e)
+    await checkFmvEngineUpdate()
   }
 }
 
@@ -1131,15 +1334,20 @@ onMounted(async () => {
     })
   })
 
-  unsubDepotHealed = window.electron.on('titan:depot-healed', (data: { appId: number; depotId: number }) => {
+  unsubDepotHealed = window.electron.on('titan:depot-healed', (data: { appId: number; depotId: number; reason?: string }) => {
     const isPaper = currentTheme.value === 'paper'
+    const msgKey = data.reason === 'shared_overwrite'
+      ? 'app.depotHealedShared'
+      : data.reason === 'manifest_preseeded'
+        ? 'app.depotHealedPreseeded'
+        : 'app.depotHealedDefault'
     Swal.fire({
       toast: true,
       position: 'top-end',
       showConfirmButton: false,
-      timer: 4500,
-      title: 'TitanCore 智能自愈',
-      text: `已自动排除失效加密分卷 (Depot ${data.depotId})，请在 Steam 中继续下载！`,
+      timer: 5000,
+      title: t('app.depotHealedTitle'),
+      text: t(msgKey, { depotId: data.depotId }),
       icon: 'success',
       background: isPaper ? '#fffdf7' : '#0a0f16',
       color: isPaper ? '#3f5b32' : '#00f3ff'

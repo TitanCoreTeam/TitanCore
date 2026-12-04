@@ -8,7 +8,7 @@
         @click.self="close"
       >
         <div 
-          class="rounded-2xl max-h-[82vh] flex flex-col transition-all border animate-scale-in" 
+          class="rounded-2xl max-h-[86vh] flex flex-col transition-all border animate-scale-in" 
           :class="currentTheme === 'paper'
             ? 'bg-[#fffdf7] border border-[#5a4e38]/15 shadow-[0_24px_60px_-14px_rgba(62,54,38,0.22)] text-[#353024]'
             : currentTheme === 'anime'
@@ -23,12 +23,42 @@
         class="flex items-center justify-between px-6 py-4 border-b shrink-0 transition-colors"
         :class="currentTheme === 'paper' ? 'border-[#5a4e38]/12 bg-[#f6f0e1]/75' : currentTheme === 'anime' ? 'border-[#ffd6e7] bg-[#fff7fa]/85' : 'border-white/5'"
       >
-        <div class="flex items-center gap-3">
+        <div class="flex items-center gap-3.5 flex-wrap">
           <h3 
-            class="uppercase tracking-wider font-code" 
-            :class="[screenWidth >= 3840 ? 'text-base' : 'text-sm', currentTheme === 'paper' ? 'font-bold text-[#353024]' : currentTheme === 'anime' ? 'font-black text-[#1e192b]' : 'font-black text-white']"
+            class="uppercase tracking-wider font-code cs-fluid-title" 
+            :class="[currentTheme === 'paper' ? 'font-bold text-[#353024]' : currentTheme === 'anime' ? 'font-black text-[#1e192b]' : 'font-black text-white']"
           >{{ t('cloud.title') }}</h3>
-          <span class="text-xs font-code font-medium" :class="currentTheme === 'paper' ? 'text-[#6b6251]' : currentTheme === 'anime' ? 'text-slate-600' : 'text-zinc-500'">
+
+          <!-- 双页面切换标签（rem + clamp 连续流体缩放，兼容笔记本至 32 寸 4K） -->
+          <div
+            class="inline-flex rounded-lg p-1 border gap-1"
+            :class="currentTheme === 'paper'
+              ? 'bg-[#ebe4d4] border-[#5a4e38]/15'
+              : currentTheme === 'anime'
+              ? 'bg-pink-50 border-[#ffd6e7]'
+              : 'bg-black/50 border-white/10'"
+          >
+            <button
+              @click="switchTab('official')"
+              class="px-3.5 py-1.5 rounded-md font-bold transition-all cursor-pointer cs-fluid-tab"
+              :class="[
+                activeTab === 'official'
+                  ? (currentTheme === 'paper' ? 'bg-[#667b48] text-[#fffdf7]' : currentTheme === 'anime' ? 'bg-[#ff7eb3] text-white' : 'bg-[#00f3ff]/20 text-[#00f3ff]')
+                  : (currentTheme === 'paper' ? 'text-[#5b5242] hover:text-[#353024]' : currentTheme === 'anime' ? 'text-slate-600 hover:text-[#ff66b2]' : 'text-zinc-300 hover:text-white')
+              ]"
+            >{{ t('cloud.tabOfficial') }}</button>
+            <button
+              @click="switchTab('auto')"
+              class="px-3.5 py-1.5 rounded-md font-bold transition-all cursor-pointer cs-fluid-tab"
+              :class="[
+                activeTab === 'auto'
+                  ? (currentTheme === 'paper' ? 'bg-[#667b48] text-[#fffdf7]' : currentTheme === 'anime' ? 'bg-[#ff7eb3] text-white' : 'bg-[#00f3ff]/20 text-[#00f3ff]')
+                  : (currentTheme === 'paper' ? 'text-[#5b5242] hover:text-[#353024]' : currentTheme === 'anime' ? 'text-slate-600 hover:text-[#ff66b2]' : 'text-zinc-300 hover:text-white')
+              ]"
+            >{{ t('cloud.tabAutoLocal') }}</button>
+          </div>
+
+          <span v-if="activeTab === 'official'" class="font-code font-medium cs-fluid-tab" :class="[currentTheme === 'paper' ? 'text-[#5b5242]' : currentTheme === 'anime' ? 'text-slate-600' : 'text-zinc-400']">
             <template v-if="isVip">{{ t('cloud.slotsUsage', { used: usedSlots, max: maxSlots, usedMb, maxMb }) }}</template>
             <template v-else>{{ t('cloud.localBanner') }}</template>
           </span>
@@ -40,7 +70,7 @@
             @change="onAccountChange"
             :disabled="!!busyAppId"
             :title="selectedAccount ? getAccountTitle(selectedAccount) : ''"
-            class="text-xs rounded px-3 py-1.5 outline-none font-code border transition-all max-w-[240px] disabled:opacity-40 disabled:cursor-not-allowed"
+            class="cs-fluid-tab rounded px-3 py-1.5 outline-none font-code border transition-all max-w-[260px] disabled:opacity-40 disabled:cursor-not-allowed"
             :class="currentTheme === 'paper'
               ? 'bg-[#f6f0e1] border-[#5a4e38]/20 text-[#353024] focus:border-[#667b48]'
               : currentTheme === 'anime'
@@ -68,17 +98,34 @@
         </div>
       </div>
 
-      <!-- 内容区：虚拟滚动 -->
-      <div ref="listRef" class="flex-1 overflow-y-auto relative scrollbar-hide p-6" @scroll="onListScroll">
+      <!-- 页面 2：自有网盘全自动同步 & 本地备份恢复 -->
+      <CloudSaveAutoView
+        v-if="activeTab === 'auto'"
+        :items="items"
+        :loading="loading"
+        :busy-app-id="busyAppId"
+        :busy-action="busyAction"
+        :screen-width="screenWidth"
+        :header-img-width="headerImgWidth"
+        :header-img-height="headerImgHeight"
+        :item-height="itemHeight"
+        :item-padding-class="itemPaddingClass"
+        :btn-size-class="btnSizeClass"
+        @pack="handleManualPack"
+        @restore="handleManualRestore"
+      />
+
+      <!-- 页面 1：官方云存档虚拟滚动列表 -->
+      <div v-else ref="listRef" class="flex-1 overflow-y-auto relative scrollbar-hide p-6" @scroll="onListScroll">
         <div v-if="loading" class="flex items-center justify-center py-16">
           <div 
             class="w-6 h-6 border-2 border-t-transparent rounded-full animate-spin"
             :class="currentTheme === 'paper' ? 'border-[#667b48]' : currentTheme === 'anime' ? 'border-[#ff66b2]' : 'border-[#00f3ff]'"
           ></div>
-          <span class="ml-3 text-xs font-code font-bold" :class="currentTheme === 'paper' ? 'text-[#6b6251]' : currentTheme === 'anime' ? 'text-slate-600' : 'text-zinc-400'">{{ t('cloud.scanning') }}</span>
+          <span class="ml-3 cs-fluid-tab font-code font-bold" :class="currentTheme === 'paper' ? 'text-[#6b6251]' : currentTheme === 'anime' ? 'text-slate-600' : 'text-zinc-400'">{{ t('cloud.scanning') }}</span>
         </div>
 
-        <div v-else-if="items.length === 0" class="text-center py-16 text-xs" :class="currentTheme === 'paper' ? 'text-[#6b6251]' : currentTheme === 'anime' ? 'text-slate-500' : 'text-zinc-500'">
+        <div v-else-if="items.length === 0" class="text-center py-16 cs-fluid-tab" :class="currentTheme === 'paper' ? 'text-[#6b6251]' : currentTheme === 'anime' ? 'text-slate-500' : 'text-zinc-500'">
           <svg class="w-10 h-10 mx-auto mb-3" :class="currentTheme === 'paper' ? 'text-[#667b48]' : currentTheme === 'anime' ? 'text-pink-300' : 'text-zinc-600'" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path></svg>
           <p class="font-bold">{{ t('cloud.emptyTitle') }}</p>
           <p class="mt-1" :class="currentTheme === 'paper' ? 'text-[#9b917e]' : currentTheme === 'anime' ? 'text-slate-400' : 'text-zinc-600'">{{ t('cloud.emptyHint') }}</p>
@@ -113,35 +160,34 @@
                   draggable="false"
                   @error="item.headerImage = ''" 
                 />
-                <div v-else class="w-full h-full flex items-center justify-center text-xs" :class="currentTheme === 'paper' ? 'text-[#9b917e]' : currentTheme === 'anime' ? 'text-slate-400' : 'text-zinc-600'">{{ t('cloud.noCover') }}</div>
+                <div v-else class="w-full h-full flex items-center justify-center cs-fluid-sub" :class="currentTheme === 'paper' ? 'text-[#9b917e]' : currentTheme === 'anime' ? 'text-slate-400' : 'text-zinc-600'">{{ t('cloud.noCover') }}</div>
               </div>
 
               <!-- 信息 -->
               <div class="flex-1 min-w-0">
                 <div 
-                  class="truncate" 
+                  class="truncate cs-fluid-title" 
                   :class="[
-                    screenWidth >= 3840 ? 'text-base' : 'text-sm',
                     currentTheme === 'paper' ? 'font-bold text-[#353024]' : currentTheme === 'anime' ? 'font-black text-[#1e192b]' : 'font-black text-white'
                   ]"
                 >{{ item.gameName || `AppID: ${item.appId}` }}</div>
-                <div class="text-xs font-code mt-1" :class="currentTheme === 'paper' ? 'text-[#6b6251] font-medium' : currentTheme === 'anime' ? 'text-slate-500 font-bold' : 'text-zinc-500'">AppID: {{ item.appId }}</div>
-                <div class="flex items-center gap-2 mt-2">
+                <div class="cs-fluid-sub font-code mt-1" :class="currentTheme === 'paper' ? 'text-[#6b6251] font-medium' : currentTheme === 'anime' ? 'text-slate-500 font-bold' : 'text-zinc-500'">AppID: {{ item.appId }}</div>
+                <div class="flex items-center flex-wrap gap-2 mt-2">
                   <span 
                     v-if="item.hasCloud" 
-                    class="text-[10px] px-1.5 py-0.5 rounded font-bold border"
+                    class="cs-fluid-tag px-2 py-0.5 rounded font-bold border"
                     :class="currentTheme === 'paper' ? 'bg-[#ebf3f0] text-[#3e635b] border-[#c1d7d1]' : currentTheme === 'anime' ? 'bg-sky-50 text-sky-700 border-sky-200' : 'bg-[#00f3ff]/10 text-[#00f3ff] border-[#00f3ff]/20'"
                   >
                     {{ t('cloud.syncedAt', { date: item.cloudDate }) }}
                   </span>
                   <span 
                     v-else 
-                    class="text-[10px] px-1.5 py-0.5 rounded border"
+                    class="cs-fluid-tag px-2 py-0.5 rounded border"
                     :class="currentTheme === 'paper' ? 'bg-[#ece4d2] text-[#6b6251] border-[#5a4e38]/15' : currentTheme === 'anime' ? 'bg-slate-100 text-slate-600 border-slate-200' : 'bg-zinc-800 text-zinc-400 border-white/5'"
                   >{{ t('cloud.notUploaded') }}</span>
                   <span 
                     v-if="!item.hasLocal" 
-                    class="text-[10px] px-1.5 py-0.5 rounded border font-bold"
+                    class="cs-fluid-tag px-2 py-0.5 rounded border font-bold"
                     :class="currentTheme === 'paper' ? 'bg-[#fbf3df] text-[#7d5619] border-[#e4cca0]' : currentTheme === 'anime' ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-yellow-900/20 text-yellow-500 border border-yellow-700/20'"
                   >{{ t('cloud.cloudOnly') }}</span>
                 </div>
@@ -183,39 +229,7 @@
                   {{ busyAppId === item.appId && busyAction === 'download' ? t('cloud.downloadBusy') : t('cloud.download') }}
                 </button>
 
-                <!-- 2. 本地工具：全员免费开放（不受 isVip 限制） -->
-                <button 
-                  @click="handleManualPack(item)" 
-                  :disabled="!!busyAppId || !item.hasLocal"
-                  class="rounded font-bold transition-all disabled:opacity-20 disabled:cursor-not-allowed border cursor-pointer"
-                  :class="[
-                    btnSizeClass,
-                    currentTheme === 'paper'
-                      ? 'bg-[#fffdf7] text-[#353024] border-[#5a4e38]/20 hover:bg-[#f6ebd0]'
-                      : currentTheme === 'anime'
-                      ? 'bg-white text-[#4a425a] border-[#e2d4f0] hover:bg-slate-50 hover:text-[#ff66b2]'
-                      : 'bg-white/[0.04] text-zinc-400 border-white/10 hover:bg-white/[0.08]'
-                  ]"
-                >
-                  {{ t('cloud.localBackup') }}
-                </button>
-                <button 
-                  @click="handleManualRestore(item)" 
-                  :disabled="!!busyAppId"
-                  class="rounded font-bold transition-all disabled:opacity-20 disabled:cursor-not-allowed border cursor-pointer"
-                  :class="[
-                    btnSizeClass,
-                    currentTheme === 'paper'
-                      ? 'bg-[#fffdf7] text-[#353024] border-[#5a4e38]/20 hover:bg-[#f6ebd0]'
-                      : currentTheme === 'anime'
-                      ? 'bg-white text-[#4a425a] border-[#e2d4f0] hover:bg-slate-50 hover:text-[#ff66b2]'
-                      : 'bg-white/[0.04] text-zinc-400 border-white/10 hover:bg-white/[0.08]'
-                  ]"
-                >
-                  {{ t('cloud.localRestore') }}
-                </button>
-
-                <!-- 3. 删除存档：支持删本地 / 删云端 / 双删（云端操作需 VIP） -->
+                <!-- 删除存档：支持删本地 / 删云端 / 双删（云端操作需 VIP） -->
                 <button 
                   @click="handleDelete(item)" 
                   :disabled="!!busyAppId || (!item.hasLocal && !(isVip && item.hasCloud))"
@@ -249,8 +263,16 @@ import { useAuthStore } from '../stores/authStore'
 import { useTheme } from '../composables/useTheme'
 import Swal from 'sweetalert2'
 import { t } from '../i18n'
+import CloudSaveAutoView from './CloudSaveAutoView.vue'
 
 const { currentTheme } = useTheme()
+const activeTab = ref<'official' | 'auto'>('official')
+
+function switchTab(tab: 'official' | 'auto') {
+  if (activeTab.value === tab) return
+  activeTab.value = tab
+  resetScroll()
+}
 
 interface CloudSaveItem {
   appId: string
@@ -259,6 +281,11 @@ interface CloudSaveItem {
   hasLocal: boolean
   hasCloud: boolean
   cloudDate: string
+  crSyncState?: 'synced' | 'error' | 'pending'
+  crSyncTime?: string
+  crSyncVersion?: number
+  crSyncError?: string
+  crSyncErrorCode?: 'rate_limit' | 'auth' | 'timeout' | 'interrupted' | 'generic'
 }
 
 const props = defineProps<{ visible: boolean }>()
@@ -316,16 +343,15 @@ const maxMb = ref(1024)
 
 const close = () => emit('close')
 
-// ================= 分辨率自适应 =================
+// ================= 连续流体自适应（覆盖 13 寸笔记本 960w 至 32 寸 4K 3840w 及多屏拖放 DPI 切换） =================
 const screenWidth = ref(window.innerWidth)
 const updateScreenWidth = () => { screenWidth.value = window.innerWidth }
 
 const modalWidth = computed(() => {
   const w = screenWidth.value
-  if (w >= 3840) return 1400
-  if (w >= 2560) return 1200
-  if (w >= 1920) return 960
-  return Math.min(Math.round(w * 0.92), 960)
+  // 小屏笔记本留边 92%，中大屏按 68% 平滑延展，上限 1480px
+  const target = Math.max(920, Math.min(1480, Math.round(w * 0.68)))
+  return Math.min(Math.round(w * 0.94), target)
 })
 
 const headerImgWidth = computed(() => {
@@ -828,5 +854,17 @@ onUnmounted(() => {
 @keyframes scaleIn {
   from { opacity: 0; transform: scale(0.96); }
   to { opacity: 1; transform: scale(1); }
+}
+.cs-fluid-title {
+  font-size: clamp(0.9375rem, 0.85rem + 0.22vw, 1.125rem);
+}
+.cs-fluid-tab {
+  font-size: clamp(0.875rem, 0.8rem + 0.18vw, 1rem);
+}
+.cs-fluid-sub {
+  font-size: clamp(0.8125rem, 0.77rem + 0.14vw, 0.9375rem);
+}
+.cs-fluid-tag {
+  font-size: clamp(0.75rem, 0.72rem + 0.1vw, 0.875rem);
 }
 </style>

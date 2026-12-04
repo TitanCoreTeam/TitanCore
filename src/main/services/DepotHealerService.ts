@@ -1,9 +1,43 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import https from 'node:https'
-import { BrowserWindow, Notification } from 'electron'
+import crypto from 'node:crypto'
+import { app, BrowserWindow, Notification } from 'electron'
 import { SteamDetector } from './SteamDetector'
 import { ModeSwitchService } from './ModeSwitchService'
+import { Db } from '../db'
+
+type HealerLang = 'zh-CN' | 'zh-TW' | 'en-US'
+
+const HEALER_NOTIFY_DICT: Record<HealerLang, { title: string; default: string; preseeded: string; shared: string }> = {
+  'zh-CN': {
+    title: 'TitanCore 智能自愈',
+    default: '已自动排除失效加密分卷 (Depot {depotId})，请在 Steam 中直接点击继续下载！',
+    preseeded: '已成功补全失效清单 (Depot {depotId})，请在 Steam 中点击继续下载！',
+    shared: '检测到冲突共享包 (Depot {depotId}) 覆盖主程序，已自动屏蔽！请重启 Steam 后验证游戏文件完整性。'
+  },
+  'zh-TW': {
+    title: 'TitanCore 智慧自癒',
+    default: '已自動排除失效加密分卷 (Depot {depotId})，請在 Steam 中直接點擊繼續下載！',
+    preseeded: '已成功補全失效清單 (Depot {depotId})，請在 Steam 中點擊繼續下載！',
+    shared: '偵測到衝突共享包 (Depot {depotId}) 覆蓋主程式，已自動封鎖！請重啟 Steam 後驗證遊戲檔案完整性。'
+  },
+  'en-US': {
+    title: 'TitanCore Auto-Heal',
+    default: 'Excluded invalid encrypted depot (Depot {depotId}). Click Resume in Steam to continue!',
+    preseeded: 'Repaired missing manifest (Depot {depotId}). Click Resume in Steam to continue!',
+    shared: 'Blocked conflicting shared depot (Depot {depotId}) overwriting game files! Restart Steam and verify game file integrity.'
+  }
+}
+
+interface AcfAppInfo {
+  appId: number
+  name: string
+  installdir: string
+  stateFlags: number
+  installedDepots: Map<number, string>
+  sharedDepots: Map<number, number>
+}
 
 export class DepotHealerService {
   private static watcher: fs.FSWatcher | null = null
@@ -53,6 +87,8 @@ export class DepotHealerService {
 
       // 启动自愈时，扫描并清除导致 Steam 闪退的损坏清单文件 (如包含空文件名的残缺清单)
       this.sanitizeDepotCache(targetPath)
+      // 巡检已安装游戏是否存在“共享试用/冲突包反覆盖主程序”的残留冲突
+      this.scanInstalledSharedConflicts(targetPath)
 
       // 启动时优先补漏最近末尾日志（最多回溯 16KB），随后游标定位在末尾监听新增日志
       const stat = fs.statSync(logFile)
@@ -217,6 +253,32 @@ export class DepotHealerService {
       const depotId = parseInt(match[2], 10)
       if (appId > 0 && depotId > 0) {
         this.healDepot(appId, depotId, 'missing_key')
+      }
+    }
+
+    // 5. 指纹五：共享包冲突反覆盖（如 Demo 共享包覆盖正式版主程序 EXE）
+    // 匹配: Dependency added: parent 2590230, child 2273420, depot 2590231
+    const regexSharedDep = /Dependency added:\s*parent\s+(\d+),\s*child\s+(\d+),\s*depot\s+(\d+)/gi
+    while ((match = regexSharedDep.exec(logText)) !== null) {
+      const parentAppId = parseInt(match[1], 10)
+      const childAppId = parseInt(match[2], 10)
+      const sharedDepotId = parseInt(match[3], 10)
+      if (parentAppId > 0 && childAppId > 0 && sharedDepotId > 0) {
+        this.tryHealSharedDepot(childAppId, parentAppId, sharedDepotId)
+      }
+    }
+
+    // 共享父 App 在完成提交后，两份清单与 ACF 状态已完整落盘，再补检一次防止早期清单尚未就绪漏抓
+    const regexSharedCommit = /AppID\s+(\d+)\s+(?:starting commit|finished update)\b/gi
+    let triggeredCommitScan = false
+    while ((match = regexSharedCommit.exec(logText)) !== null) {
+      const appId = parseInt(match[1], 10)
+      if (appId > 0 && appId !== 228980 && this.currentSteamPath && !triggeredCommitScan) {
+        const info = this.readAcfAppInfo(this.currentSteamPath, appId)
+        if (info && (info.stateFlags & 0x40) !== 0) {
+          triggeredCommitScan = true
+          this.scanInstalledSharedConflicts(this.currentSteamPath)
+        }
       }
     }
   }
@@ -454,19 +516,10 @@ export class DepotHealerService {
   }
 
   /**
-   * 执行单个死包的自动排除与通知
+   * 定位指定 AppID 的有效 .lua 配置文件路径（优先当前激活根）
    */
-  private static healDepot(appId: number, depotId: number, reason: string = 'missing_key'): void {
-    const cacheKey = `${appId}:${depotId}`
-    const now = Date.now()
-    const lastHealed = this.healedCache.get(cacheKey) || 0
-    if (now - lastHealed < 30_000) {
-      return // 30 秒防重入
-    }
-    this.healedCache.set(cacheKey, now)
-
+  private static resolveLuaFile(appId: number): string | null {
     const steamPath = this.currentSteamPath || ''
-    // 智能双模式感知：优先取当前激活根（纯净模式为 D:\TitanCore\ost\config\lua，经典模式为 Steam\config\lua）
     let activeLuaDir = ''
     try {
       activeLuaDir = ModeSwitchService.getActiveLuaDir(steamPath)
@@ -482,8 +535,422 @@ export class DepotHealerService {
         candidateFiles.push(classicFile)
       }
     }
+    return candidateFiles.find(f => fs.existsSync(f)) || null
+  }
 
-    const targetFile = candidateFiles.find(f => fs.existsSync(f))
+  /**
+   * 解析 Steam appmanifest_<appId>.acf 关键信息（只读轻量解析）
+   */
+  private static readAcfAppInfo(steamPath: string, appId: number): AcfAppInfo | null {
+    const acfPath = path.join(steamPath, 'steamapps', `appmanifest_${appId}.acf`)
+    if (!fs.existsSync(acfPath)) return null
+    try {
+      const raw = fs.readFileSync(acfPath, 'utf-8')
+      const name = raw.match(/"name"\s+"([^"]*)"/i)?.[1] || ''
+      const installdir = raw.match(/"installdir"\s+"([^"]*)"/i)?.[1] || ''
+      const stateFlags = parseInt(raw.match(/"StateFlags"\s+"(\d+)"/i)?.[1] || '0', 10) || 0
+      const installedDepots = new Map<number, string>()
+      const sharedDepots = new Map<number, number>()
+
+      const lines = raw.split(/\r?\n/)
+      let section = ''
+      let depth = 0
+      let currentDepotId = 0
+      for (const line of lines) {
+        const trimmed = line.trim()
+        if (trimmed === '{') {
+          depth++
+          continue
+        }
+        if (trimmed === '}') {
+          if (depth === 2) {
+            section = ''
+          } else if (depth === 3) {
+            currentDepotId = 0
+          }
+          depth = Math.max(0, depth - 1)
+          continue
+        }
+        if (depth === 1 && /^"InstalledDepots"$/i.test(trimmed)) {
+          section = 'InstalledDepots'
+          continue
+        }
+        if (depth === 1 && /^"SharedDepots"$/i.test(trimmed)) {
+          section = 'SharedDepots'
+          continue
+        }
+        if (section === 'InstalledDepots') {
+          if (depth === 2) {
+            const dm = trimmed.match(/^"(\d+)"$/)
+            if (dm) currentDepotId = parseInt(dm[1], 10)
+          } else if (depth === 3 && currentDepotId > 0) {
+            const mm = trimmed.match(/^"manifest"\s+"(\d+)"$/i)
+            if (mm) installedDepots.set(currentDepotId, mm[1])
+          }
+        } else if (section === 'SharedDepots' && depth === 2) {
+          const sm = trimmed.match(/^"(\d+)"\s+"(\d+)"$/)
+          if (sm) sharedDepots.set(parseInt(sm[1], 10), parseInt(sm[2], 10))
+        }
+      }
+      return { appId, name, installdir, stateFlags, installedDepots, sharedDepots }
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * 从 .lua 中提取所有未注释的 addappid(id, ..., "64hex") 解密密钥
+   */
+  private static extractLuaDepotKeys(luaContent: string): Map<number, string> {
+    const keys = new Map<number, string>()
+    for (const line of luaContent.split(/\r?\n/)) {
+      const trimmed = line.trim()
+      if (trimmed.startsWith('--')) continue
+      const m = trimmed.match(/^addappid\s*\(\s*(\d+)\s*,\s*\d+\s*,\s*"([0-9a-fA-F]{64})"\s*\)/i)
+      if (m) {
+        keys.set(parseInt(m[1], 10), m[2].toLowerCase())
+      }
+    }
+    return keys
+  }
+
+  /**
+   * 查找 depotcache 中指定 depotId 对应的本地 .manifest 文件
+   */
+  private static findDepotManifestFile(steamPath: string, depotId: number, preferredGid?: string): string | null {
+    const cacheDir = path.join(steamPath, 'depotcache')
+    if (!fs.existsSync(cacheDir)) return null
+    if (preferredGid) {
+      const exact = path.join(cacheDir, `${depotId}_${preferredGid}.manifest`)
+      if (fs.existsSync(exact)) return exact
+    }
+    try {
+      let latestFile: string | null = null
+      let latestMtime = -1
+      for (const file of fs.readdirSync(cacheDir)) {
+        if (!file.startsWith(`${depotId}_`) || !file.endsWith('.manifest')) continue
+        const full = path.join(cacheDir, file)
+        const mtime = fs.statSync(full).mtimeMs
+        if (mtime > latestMtime) {
+          latestMtime = mtime
+          latestFile = full
+        }
+      }
+      return latestFile
+    } catch {
+      return null
+    }
+  }
+
+  private static readProtobufVarint(buf: Buffer, offset: number): [number, number] {
+    let value = 0
+    let shift = 0
+    let pos = offset
+    while (pos < buf.length) {
+      const b = buf[pos++]
+      value += (b & 0x7f) * Math.pow(2, shift)
+      if ((b & 0x80) === 0) return [value, pos]
+      shift += 7
+      if (shift > 49) break
+    }
+    return [value, pos]
+  }
+
+  private static decryptManifestName(rawName: Buffer, keyHex: string): string {
+    const rawStr = rawName.toString('utf-8')
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(rawStr) || rawStr.length % 4 !== 0) {
+      return rawStr
+    }
+    try {
+      const cipherBuf = Buffer.from(rawStr, 'base64')
+      if (cipherBuf.length < 32 || cipherBuf.length % 16 !== 0) return rawStr
+      const key = Buffer.from(keyHex, 'hex')
+      const ecb = crypto.createDecipheriv('aes-256-ecb', key, null)
+      ecb.setAutoPadding(false)
+      const iv = Buffer.concat([ecb.update(cipherBuf.subarray(0, 16)), ecb.final()])
+      if (iv.length !== 16) return rawStr
+      const cbc = crypto.createDecipheriv('aes-256-cbc', key, iv)
+      const decrypted = Buffer.concat([cbc.update(cipherBuf.subarray(16)), cbc.final()])
+      return decrypted.toString('utf-8').replace(/\0+$/, '')
+    } catch {
+      return rawStr
+    }
+  }
+
+  /**
+   * 提取 .manifest 中所有 .exe 文件的相对路径与 SHA-1 哈希，用于零误伤冲突比对
+   */
+  private static extractManifestExeHashes(manifestPath: string, keyHex: string): Map<string, string> {
+    const exeMap = new Map<string, string>()
+    try {
+      const data = fs.readFileSync(manifestPath)
+      if (data.length < 16 || data.readUInt32LE(0) !== 0x71f617d0) return exeMap
+      const plen = data.readUInt32LE(4)
+      if (plen <= 0 || 8 + plen > data.length) return exeMap
+      const payload = data.subarray(8, 8 + plen)
+
+      let pos = 0
+      while (pos < payload.length) {
+        const [tag, p1] = this.readProtobufVarint(payload, pos)
+        pos = p1
+        const field = tag >>> 3
+        const wire = tag & 7
+        if (wire === 2) {
+          const [len, p2] = this.readProtobufVarint(payload, pos)
+          pos = p2
+          if (pos + len > payload.length) break
+          const entry = payload.subarray(pos, pos + len)
+          pos += len
+          if (field !== 1) continue
+
+          let ePos = 0
+          let rawName: Buffer | null = null
+          let flags = 0
+          let shaHex = ''
+          while (ePos < entry.length) {
+            const [eTag, ep1] = this.readProtobufVarint(entry, ePos)
+            ePos = ep1
+            const eField = eTag >>> 3
+            const eWire = eTag & 7
+            if (eWire === 0) {
+              const [val, ep2] = this.readProtobufVarint(entry, ePos)
+              ePos = ep2
+              if (eField === 3) flags = val
+            } else if (eWire === 2) {
+              const [eLen, ep2] = this.readProtobufVarint(entry, ePos)
+              ePos = ep2
+              if (ePos + eLen > entry.length) break
+              const eVal = entry.subarray(ePos, ePos + eLen)
+              ePos += eLen
+              if (eField === 1) rawName = eVal
+              else if (eField === 5) shaHex = eVal.toString('hex')
+            } else if (eWire === 5) {
+              ePos += 4
+            } else if (eWire === 1) {
+              ePos += 8
+            } else {
+              break
+            }
+          }
+          if (!rawName || (flags & 64) !== 0 || !shaHex) continue
+          const fileName = this.decryptManifestName(rawName, keyHex).replace(/\//g, '\\').toLowerCase()
+          if (fileName.endsWith('.exe')) {
+            exeMap.set(fileName, shaHex)
+          }
+        } else if (wire === 0) {
+          const [, p2] = this.readProtobufVarint(payload, pos)
+          pos = p2
+        } else if (wire === 5) {
+          pos += 4
+        } else if (wire === 1) {
+          pos += 8
+        } else {
+          break
+        }
+      }
+    } catch {}
+    return exeMap
+  }
+
+  /**
+   * 基于硬证据检测共享包是否会反覆盖主游戏（绝对豁免 228980 公共运行库）
+   */
+  private static isHostileSharedDepot(
+    steamPath: string,
+    childAppId: number,
+    parentAppId: number,
+    sharedDepotId: number,
+    luaContent: string
+  ): boolean {
+    if (parentAppId === 228980) return false
+
+    const childInfo = this.readAcfAppInfo(steamPath, childAppId)
+    const parentInfo = this.readAcfAppInfo(steamPath, parentAppId)
+    const keyMap = this.extractLuaDepotKeys(luaContent)
+
+    // 硬证据 A：比对主游戏包与共享包的 .manifest，存在同名但 SHA-1 不同的 .exe 主程序
+    const sharedKey = keyMap.get(sharedDepotId)
+    const sharedManifest = this.findDepotManifestFile(
+      steamPath,
+      sharedDepotId,
+      parentInfo?.installedDepots.get(sharedDepotId)
+    )
+    if (sharedKey && sharedManifest) {
+      const sharedExes = this.extractManifestExeHashes(sharedManifest, sharedKey)
+      if (sharedExes.size > 0) {
+        const candidateMainDepots = new Set<number>()
+        if (childInfo) {
+          for (const d of childInfo.installedDepots.keys()) {
+            if (d !== sharedDepotId) candidateMainDepots.add(d)
+          }
+        }
+        for (const d of keyMap.keys()) {
+          if (d !== childAppId && d !== sharedDepotId) candidateMainDepots.add(d)
+        }
+        for (const mainDepotId of candidateMainDepots) {
+          const mainKey = keyMap.get(mainDepotId)
+          const mainManifest = this.findDepotManifestFile(
+            steamPath,
+            mainDepotId,
+            childInfo?.installedDepots.get(mainDepotId)
+          )
+          if (!mainKey || !mainManifest) continue
+          const mainExes = this.extractManifestExeHashes(mainManifest, mainKey)
+          for (const [exePath, sharedSha] of sharedExes) {
+            const mainSha = mainExes.get(exePath)
+            if (mainSha && mainSha !== sharedSha) {
+              return true
+            }
+          }
+        }
+      }
+    }
+
+    // 硬证据 B：Shared Only 父应用名称明确为 Demo/试玩，且安装到与主游戏同一目录
+    if (
+      childInfo &&
+      parentInfo &&
+      childInfo.installdir &&
+      parentInfo.installdir.toLowerCase() === childInfo.installdir.toLowerCase() &&
+      (parentInfo.stateFlags & 0x40) !== 0 &&
+      /(?:\b(?:demo|trial|prologue|playtest)\b|试玩|試玩|体验版|體驗版)/i.test(parentInfo.name)
+    ) {
+      return true
+    }
+
+    return false
+  }
+
+  /**
+   * 扫描已安装游戏中的冲突共享包（兜底捕获重启 TC 前已发生的覆盖）
+   */
+  private static scanInstalledSharedConflicts(steamPath: string): void {
+    const appsDir = path.join(steamPath, 'steamapps')
+    if (!fs.existsSync(appsDir)) return
+    try {
+      for (const file of fs.readdirSync(appsDir)) {
+        const m = file.match(/^appmanifest_(\d+)\.acf$/i)
+        if (!m) continue
+        const childAppId = parseInt(m[1], 10)
+        if (!childAppId) continue
+        const info = this.readAcfAppInfo(steamPath, childAppId)
+        if (!info || info.sharedDepots.size === 0) continue
+        for (const [sharedDepotId, parentAppId] of info.sharedDepots) {
+          this.tryHealSharedDepot(childAppId, parentAppId, sharedDepotId)
+        }
+      }
+    } catch (e: any) {
+      console.warn('[DepotHealerService] 扫描共享包冲突异常:', e?.message)
+    }
+  }
+
+  /**
+   * 针对冲突共享包执行零误伤自愈：注释跨应用密钥 + 追加 ignore_depot + 清理冲突 ACF 关联
+   */
+  private static tryHealSharedDepot(childAppId: number, parentAppId: number, sharedDepotId: number): void {
+    if (childAppId <= 0 || parentAppId <= 0 || sharedDepotId <= 0 || parentAppId === 228980) return
+    const steamPath = this.currentSteamPath || ''
+    if (!steamPath) return
+
+    const cacheKey = `shared:${childAppId}:${sharedDepotId}`
+    const now = Date.now()
+    if (now - (this.healedCache.get(cacheKey) || 0) < 30_000) return
+
+    const targetFile = this.resolveLuaFile(childAppId)
+    if (!targetFile) return
+
+    try {
+      let content = fs.readFileSync(targetFile, 'utf-8')
+      const ignorePattern = new RegExp(`(?:ignore_?depot|block_?depot)\\s*\\(\\s*${sharedDepotId}\\s*\\)`, 'i')
+      if (ignorePattern.test(content)) return
+
+      if (!this.isHostileSharedDepot(steamPath, childAppId, parentAppId, sharedDepotId, content)) {
+        return
+      }
+
+      this.healedCache.set(cacheKey, now)
+
+      let changed = false
+      const keyAppIdRegex = new RegExp(`^(\\s*addappid\\s*\\(\\s*${sharedDepotId}\\b[^\\r\\n]*)`, 'gm')
+      if (keyAppIdRegex.test(content)) {
+        content = content.replace(keyAppIdRegex, '-- [TitanCore 智能自愈：屏蔽冲突共享包] $1')
+        changed = true
+      }
+
+      const manifestRegex = new RegExp(`^(\\s*setManifestid\\s*\\(\\s*${sharedDepotId}\\b[^\\r\\n]*)`, 'gm')
+      if (manifestRegex.test(content)) {
+        content = content.replace(manifestRegex, '-- $1')
+        changed = true
+      }
+
+      content += `\n-- [TitanCore 智能自愈] 自动屏蔽覆盖主程序的冲突共享包 (来源 App ${parentAppId})\nignore_depot(${sharedDepotId})\n`
+      changed = true
+
+      if (changed) {
+        fs.writeFileSync(targetFile, content, 'utf-8')
+        this.cleanupSharedAcfConflict(steamPath, childAppId, parentAppId, sharedDepotId)
+        console.log(`[DepotHealerService] 已屏蔽冲突共享包 Depot ${sharedDepotId} (来源 App ${parentAppId}) -> ${targetFile}`)
+        this.notifyUser(childAppId, sharedDepotId, 'shared_overwrite')
+      }
+    } catch (e: any) {
+      console.error(`[DepotHealerService] 自愈冲突共享包失败: ${targetFile}`, e)
+    }
+  }
+
+  /**
+   * 清理本地 appmanifest 中的冲突共享依赖及 SharedOnly 试玩清单残片
+   */
+  private static cleanupSharedAcfConflict(
+    steamPath: string,
+    childAppId: number,
+    parentAppId: number,
+    sharedDepotId: number
+  ): void {
+    const childInfo = this.readAcfAppInfo(steamPath, childAppId)
+    const parentInfo = this.readAcfAppInfo(steamPath, parentAppId)
+
+    try {
+      const childAcf = path.join(steamPath, 'steamapps', `appmanifest_${childAppId}.acf`)
+      if (fs.existsSync(childAcf)) {
+        let raw = fs.readFileSync(childAcf, 'utf-8')
+        const entryRe = new RegExp(`^[ \\t]*"${sharedDepotId}"[ \\t]+"${parentAppId}"\\r?\\n?`, 'gm')
+        if (entryRe.test(raw)) {
+          raw = raw.replace(entryRe, '')
+          raw = raw.replace(/\t"SharedDepots"\r?\n\t\{\r?\n\t\}\r?\n?/g, '')
+          fs.writeFileSync(childAcf, raw, 'utf-8')
+        }
+      }
+    } catch {}
+
+    try {
+      if (
+        childInfo &&
+        parentInfo &&
+        (parentInfo.stateFlags & 0x40) !== 0 &&
+        childInfo.installdir &&
+        parentInfo.installdir.toLowerCase() === childInfo.installdir.toLowerCase()
+      ) {
+        const parentAcf = path.join(steamPath, 'steamapps', `appmanifest_${parentAppId}.acf`)
+        if (fs.existsSync(parentAcf)) {
+          fs.unlinkSync(parentAcf)
+        }
+      }
+    } catch {}
+  }
+
+  /**
+   * 执行单个死包的自动排除与通知
+   */
+  private static healDepot(appId: number, depotId: number, reason: string = 'missing_key'): void {
+    const cacheKey = `${appId}:${depotId}`
+    const now = Date.now()
+    const lastHealed = this.healedCache.get(cacheKey) || 0
+    if (now - lastHealed < 30_000) {
+      return // 30 秒防重入
+    }
+    this.healedCache.set(cacheKey, now)
+
+    const targetFile = this.resolveLuaFile(appId)
     if (!targetFile) {
       console.warn(`[DepotHealerService] 未找到 AppID ${appId} 对应的 .lua 配置文件`)
       return
@@ -539,19 +1006,37 @@ export class DepotHealerService {
       }
     })
 
-    // 2. Windows 桌面系统级弹窗（即使 TC 最小化到托盘也能看得到）
+    // 2. Windows 桌面系统级弹窗（即使 TC 最小化到托盘也能看得到，跟随 app_lang 语言设置）
     try {
       if (Notification.isSupported()) {
-        const bodyText = reason === 'manifest_preseeded'
-          ? `已成功补全失效清单 (Depot ${depotId})，请在 Steam 中点击继续下载！`
-          : `已自动排除失效加密分卷 (Depot ${depotId})，请在 Steam 中直接点击继续下载！`
+        const lang = this.resolveNotifyLang()
+        const dict = HEALER_NOTIFY_DICT[lang]
+        const template = reason === 'manifest_preseeded'
+          ? dict.preseeded
+          : reason === 'shared_overwrite'
+            ? dict.shared
+            : dict.default
+        const bodyText = template.replace(/\{depotId\}/g, String(depotId))
 
         new Notification({
-          title: 'TitanCore 智能自愈',
+          title: dict.title,
           body: bodyText,
           silent: false
         }).show()
       }
     } catch {}
+  }
+
+  private static resolveNotifyLang(): HealerLang {
+    try {
+      const saved = String(Db.get('app_lang') || '').trim()
+      if (saved === 'zh-CN' || saved === 'zh-TW' || saved === 'en-US') return saved
+    } catch {}
+    try {
+      const sys = app.getLocale().toLowerCase()
+      if (sys.includes('tw') || sys.includes('hk') || sys.includes('hant')) return 'zh-TW'
+      if (sys.startsWith('en')) return 'en-US'
+    } catch {}
+    return 'zh-CN'
   }
 }

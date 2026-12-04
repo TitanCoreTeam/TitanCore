@@ -2,6 +2,19 @@
 import { Db } from '../db'
 
 export class ResourceService {
+  /**
+   * 优先读取当前握手节点的 API 根地址拼装封面网关，未就绪时回退至默认主域。
+   */
+  private static getCoverGatewayUrl(appId: string | number): string {
+    const base = (
+      Db.get<any>('app_seed_config')?.serverUrl ||
+      Db.get<any>('app_settings')?.serverUrl ||
+      process.env.TITAN_NODE_2 ||
+      ''
+    ).replace(/\/+$/, '')
+    return base ? `${base}/titan/cover_gateway.php?id=${appId}` : ''
+  }
+
   static getDiscoveryList(tabId: string): any[] {
     try {
       let sql = `SELECT * FROM titan_resources WHERE status = 'active' AND (hide_in_main IS NULL OR hide_in_main = 0)`
@@ -38,13 +51,13 @@ export class ResourceService {
             const firstId = String(childIds[0])
             const numMatch = firstId.match(/\d+/)
             if (numMatch) {
-              row.cover = process.env.TITAN_NODE_2 ? `${process.env.TITAN_NODE_2}/titan/cover_gateway.php?id=${numMatch[0]}` : ''
+              row.cover = this.getCoverGatewayUrl(numMatch[0])
             } else {
               const childRow = Db.query<any>(`SELECT cover, target_id FROM titan_resources WHERE id = ? LIMIT 1`, [firstId])[0]
               if (childRow?.cover) {
                 row.cover = childRow.cover
               } else if (childRow?.target_id) {
-                row.cover = process.env.TITAN_NODE_2 ? `${process.env.TITAN_NODE_2}/titan/cover_gateway.php?id=${childRow.target_id}` : ''
+                row.cover = this.getCoverGatewayUrl(childRow.target_id)
               }
             }
           }
@@ -132,7 +145,7 @@ export class ResourceService {
           if (!row.cover || row.cover.trim() === '') {
             const appId = row.target_id || rawAppId
             if (appId) {
-              row.cover = process.env.TITAN_NODE_2 ? `${process.env.TITAN_NODE_2}/titan/cover_gateway.php?id=${appId}` : ''
+              row.cover = this.getCoverGatewayUrl(appId)
             }
           }
           ordered.push(row)
@@ -143,7 +156,7 @@ export class ResourceService {
               id: `steam_gate_${rawAppId}`,
               type: 'titan_protocol',
               title: `Steam App (${rawAppId})`,
-              cover: process.env.TITAN_NODE_2 ? `${process.env.TITAN_NODE_2}/titan/cover_gateway.php?id=${rawAppId}` : '',
+              cover: this.getCoverGatewayUrl(rawAppId),
               target_id: rawAppId,
               status: 'active',
               tags: 'STEAM,AUTO',

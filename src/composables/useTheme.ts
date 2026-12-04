@@ -2,7 +2,7 @@ import { ref, watch } from 'vue'
 
 export type ThemeName = 'titan' | 'minimal' | 'anime' | 'paper' | 'warning' | 'pink'
 
-const currentTheme = ref<ThemeName>('titan')
+const currentTheme = ref<ThemeName>('minimal')
 
 const THEME_BG_MAP: Record<ThemeName, string> = {
   titan: '#000000',
@@ -35,7 +35,7 @@ export function initTheme() {
   if (saved && ['titan', 'minimal', 'anime', 'paper', 'warning', 'pink'].includes(saved)) {
     setTheme(saved)
   } else {
-    setTheme('titan')
+    setTheme('minimal')
   }
 }
 
