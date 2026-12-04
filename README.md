@@ -95,6 +95,17 @@
 - <img src="https://pc.woozooo.com/favicon.ico" width="16"/> [蓝奏云](https://wwbtg.lanzn.com/iY3pk4g78vsf)
 - <img src="https://pan.quark.cn/favicon.ico" width="16"/> [夸克网盘](https://pan.quark.cn/s/a9109aad9338#/list/share)
 
+## 🌐 TitanCore 玩家社区与 TCDB 游戏数据库
+
+除了桌面客户端外，TitanCore 官方维护了免登录即可在线查阅的 **Steam 游戏数据库与玩家社区**：
+
+- **玩家交流与资源社区**：[TitanCore 玩家社区 (www.modvips.com)](https://www.modvips.com/)（MOD 整合、运行兼容配置、Steam/Epic 喜加一同步与技术互助）
+- **TCDB 全库检索（12W+ 收录）**：[TCDB Steam 游戏数据库](https://www.modvips.com/tcdb)（配置要求、官中支持、全成就与好评统计）
+- **实时史低 & 打折榜**：[Steam 实时史低与每日特惠榜](https://www.modvips.com/tcdb/topic/deals)（每 2 小时同步国区现价与历史最低价对比）
+- **免费领游戏汇总**：[Steam & Epic 每周喜加一追踪](https://www.modvips.com/tcdb/topic/freebies)（Epic 周四免费领 + Steam 限时 -100% 入库）
+- **玩家热玩排行**：[最近大家都在玩什么？玩家实时热门榜 TOP 100](https://www.modvips.com/tcdb/topic/hot)
+- **存档与专题实用榜**：[18,000+ 游戏本地存档位置查询](https://www.modvips.com/tcdb/topic/cloud-save) · [Steam D加密状态与移除名单](https://www.modvips.com/tcdb/topic/denuvo) · [轻薄本核显低配游戏推荐](https://www.modvips.com/tcdb/topic/low-spec)
+
 ## 🖥 支持的操作系统
 <a href="https://www.microsoft.com/software-download/windows11" target="_blank">
 <img width="250" height="60" alt="windows11图片" src="https://github.com/user-attachments/assets/431905b4-ae40-4fa4-9013-7411cb11a944" />
