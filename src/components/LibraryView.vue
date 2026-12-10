@@ -182,6 +182,22 @@
         >
           {{ manageMode ? t('library.exitManage') : t('library.batchManage') }}
         </button>
+        <button
+          :disabled="openingSteamMedia"
+          @click="handleOpenSteamMedia"
+          class="h-9 px-4 flex items-center border transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer active:scale-95"
+          :class="[
+            currentTheme === 'anime'
+              ? 'text-[12.5px] font-bold tracking-wide rounded-full border-[1.5px] border-[#ffd6e7] text-[#7a4e6b] bg-white/90 hover:bg-white hover:text-[#d63b7c] hover:border-[#ffa8ce] shadow-[0_3px_10px_rgba(244,140,184,0.12),inset_0_1px_0_#ffffff]'
+              : currentTheme === 'paper'
+                ? 'rounded-xl text-[13px] font-semibold tracking-[0.02em] border-[rgba(90,78,56,0.13)] text-[#353024] bg-[#fffdf7]/95 hover:bg-[#f6ebd0] hover:border-[#d4b77b] hover:text-[#352d1e]'
+                : currentTheme === 'minimal'
+                  ? 'text-[12.5px] font-semibold tracking-wide rounded-full border-white/[0.16] text-[#c8d7e8] hover:text-white bg-white/[0.06] hover:bg-white/[0.13] backdrop-blur-xl shadow-[inset_0_1px_0.5px_rgba(255,255,255,0.25)]'
+                  : 'text-xs font-bold tracking-wider rounded-[4px] border-white/10 text-zinc-400 bg-white/[0.02] hover:bg-[#00f3ff]/[0.04] hover:text-[#00f3ff] hover:border-[#00f3ff]/30'
+          ]"
+        >
+          {{ t('library.openSteamMedia') }}
+        </button>
         <button 
           @click="handleRedeployAll"
           class="h-9 px-4 flex items-center border transition-all duration-200 cursor-pointer active:scale-95"
@@ -871,6 +887,27 @@ onUnmounted(() => { if (offToolsChanged) { offToolsChanged(); offToolsChanged = 
 
 const cloudSaveVisible = ref(false)
 const showCloudSave = () => { cloudSaveVisible.value = true }
+
+const openingSteamMedia = ref(false)
+const handleOpenSteamMedia = async () => {
+  if (openingSteamMedia.value) return
+  openingSteamMedia.value = true
+  try {
+    const res = await window.electron?.ost?.openMedia?.()
+    if (!res?.success) {
+      const msg = res?.error === 'STEAM_NOT_FOUND'
+        ? t('library.steamNotFound')
+        : (res?.error || t('library.openSteamMediaFailed'))
+      tcToast(t('library.openSteamMediaFailed'), msg, 'warning')
+    } else if (res.launched) {
+      tcToast(t('library.openSteamMedia'), t('library.openSteamMediaLaunching'), 'info')
+    }
+  } catch (e: any) {
+    tcToast(t('library.openSteamMediaFailed'), e?.message || '', 'error')
+  } finally {
+    openingSteamMedia.value = false
+  }
+}
 
 const batchProgress = ref({
   visible: false,

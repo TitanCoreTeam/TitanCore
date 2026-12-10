@@ -55,7 +55,7 @@ export function handleLaunchFeedback(res: any, onRetry?: () => void) {
     } else if (res.error === 'NATIVE_MISSING') {
       errorDetail = t('steam.launcher.degNative')
     } else if (res.error === 'DLL_MISSING') {
-      errorDetail = t('steam.launcher.degDll')
+      errorDetail = t('steam.launcher.degDll', { file: res.missingFile || 'runtime DLL' })
     } else {
       errorDetail = res.error || t('steam.launcher.degUnknown')
     }

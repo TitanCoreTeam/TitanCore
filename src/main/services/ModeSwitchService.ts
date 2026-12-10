@@ -14,6 +14,16 @@ import { WinNative } from '../utils/winNative'
 import { TitanProtocol } from './TitanProtocol'
 import { EngineService } from './EngineService'
 import { resolve7zExePath } from '../utils/resolve7z'
+import {
+  getCleanupPlan,
+  getConfiguredSpec,
+  getRequiredArtifactsForMode,
+  getRootDllsForMode,
+  inspectDeployedArtifacts,
+  isTomlContentHealthy as checkTomlContentHealthy,
+  LEGACY_DIVERSION_FILES,
+  mergeUniqueNames
+} from '../utils/ostRuntimeArtifacts'
 
 const delay = (ms: number) => new Promise<void>(r => setTimeout(r, ms))
 
@@ -41,13 +51,22 @@ export class ModeSwitchService {
     return this.isSteamRunning()
   }
 
+  private static isRequiredArtifactReady(dir: string, name: string): boolean {
+    const found = this.findInDir(dir, name)
+    if (!found) return false
+    if (name.toLowerCase() === 'opensteamtool.toml') {
+      return this.isTomlFileHealthy(found)
+    }
+    return true
+  }
+
   // 自检 %AppData%\titan-core\tools 基础运行件缓存是否完整（按当前模式自检，缺失或本地 tool.zip 版本更新时按需就地解压）
   private static toolsCacheReady(): boolean {
-    const isPure = this.getMode() === 'pure'
-    const required = isPure
-      ? ['OpenSteamTool.dll', 'cloud_redirect.dll', 'cloud_redirect_cli.exe', 'opensteamtool.toml']
-      : ['OpenSteamTool.dll', 'xinput1_4.dll', 'cloud_redirect.dll', 'cloud_redirect_cli.exe', 'opensteamtool.toml']
-    let ready = required.every(f => !!this.findInDir(this.toolsDir, f))
+    const mode = this.getMode()
+    const isPure = mode === 'pure'
+    const spec = getConfiguredSpec()
+    const required = getRequiredArtifactsForMode(mode, spec)
+    let ready = required.every(f => this.isRequiredArtifactReady(this.toolsDir, f))
 
     const verFile = path.join(this.toolsDir, 'tool_version.json')
     let zipVersion = 0
@@ -72,18 +91,27 @@ export class ModeSwitchService {
           const { execFileSync } = require('node:child_process')
           const sevenZipExe = resolve7zExePath()
           if (sevenZipExe && fs.existsSync(sevenZipExe)) {
-            // 纯净模式因新版 tool.zip 触发更新时，同步清除工具目录内残留的旧版 xinput1_4.dll，防止后续切回经典模式发生新旧混版
-            if (isPure && extractedOutdated) {
-              let staleXinput = this.findInDir(this.toolsDir, 'xinput1_4.dll')
-              while (staleXinput) {
-                try { fs.unlinkSync(staleXinput) } catch { break }
-                staleXinput = this.findInDir(this.toolsDir, 'xinput1_4.dll')
+            // 触发本地更新时清理已退役运行件，纯净模式同步清除工具目录内代理入口防混版
+            if (extractedOutdated) {
+              const purgeTargets = isPure
+                ? mergeUniqueNames(spec.proxyDlls, spec.retiredDlls)
+                : spec.retiredDlls
+              for (const dead of purgeTargets) {
+                let staleFile = this.findInDir(this.toolsDir, dead)
+                while (staleFile) {
+                  try { fs.unlinkSync(staleFile) } catch { break }
+                  staleFile = this.findInDir(this.toolsDir, dead)
+                }
               }
             }
             const args = ['x', localZip, `-o${this.toolsDir}`, '-y', '-aoa']
-            if (isPure) args.push('-xr!xinput1_4.dll')
+            if (isPure) {
+              for (const proxy of spec.proxyDlls) {
+                args.push(`-xr!${proxy}`)
+              }
+            }
             execFileSync(sevenZipExe, args, { timeout: 30000, windowsHide: true })
-            ready = required.every(f => !!this.findInDir(this.toolsDir, f))
+            ready = required.every(f => this.isRequiredArtifactReady(this.toolsDir, f))
             extractedOk = ready
             if (ready && (zipVersion > 0 || zipSha256)) {
               try {
@@ -126,16 +154,18 @@ export class ModeSwitchService {
   private static async deployArtifactsToRoot(dstDir: string): Promise<void> {
     // TC-P32: 规范化小写比对，杜绝 Windows 盘符大小写不一致导致的穿透误判
     const isPureTarget = path.resolve(dstDir).toLowerCase() === path.resolve(this.ostDir).toLowerCase();
-    if (isPureTarget) {
-      // TC-P32: 纯净模式下注入是唯一入口 -- 物理铲除 ost 目录存量代理入口及历史 .bak (加持退避重试)
-      for (const f of ['xinput1_4.dll', 'xinput1_4.dll.bak']) {
-        await this.retryOp(() => {
-          const p = path.join(this.ostDir, f);
-          if (fs.existsSync(p)) fs.unlinkSync(p);
-        });
-      }
+    const spec = getConfiguredSpec()
+    const cleanupPlan = getCleanupPlan(isPureTarget ? 'pure' : 'classic', spec)
+    const dstPurge = isPureTarget
+      ? mergeUniqueNames(cleanupPlan.ostPurgeFiles, spec.proxyDlls.map(p => `${p}.bak`), cleanupPlan.retiredWithBak)
+      : cleanupPlan.retiredWithBak
+    for (const f of dstPurge) {
+      await this.retryOp(() => {
+        const p = path.join(dstDir, f);
+        if (fs.existsSync(p)) fs.unlinkSync(p);
+      }).catch(() => {});
     }
-    const coreDlls = isPureTarget ? ['OpenSteamTool.dll'] : ['OpenSteamTool.dll', 'xinput1_4.dll'];
+    const coreDlls = getRootDllsForMode(isPureTarget ? 'pure' : 'classic', spec);
     for (const dll of coreDlls) {
       const src = this.findInDir(this.toolsDir, dll);
       if (!src) throw new Error('TOOLS_MISSING:' + dll);
@@ -148,9 +178,10 @@ export class ModeSwitchService {
     await this.syncCrArtifactsToOstDir(true);
   }
 
-  // CR 运行件（cloud_redirect.dll / cloud_redirect_cli.exe）恒装 ostDir，且比对尺寸防旧版残留
+  // CR 运行件恒装 ostDir，且比对尺寸防旧版残留
   private static async syncCrArtifactsToOstDir(fatalOnLock = false): Promise<void> {
-    for (const name of ['cloud_redirect.dll', 'cloud_redirect_cli.exe']) {
+    const spec = getConfiguredSpec()
+    for (const name of spec.crArtifacts) {
       const src = this.findInDir(this.toolsDir, name);
       if (!src) {
         if (fatalOnLock) {
@@ -180,25 +211,39 @@ export class ModeSwitchService {
     }
   }
 
-  // 改造：从 toolsDir 纯覆盖安装 toml；若丢失则直接熔断回滚，严禁静默假成功
+  // 改造：从 toolsDir 纯覆盖安装 toml；若丢失或损坏则直接熔断回滚，严禁静默假成功
   private static async installTomlToRoot(dstDir: string): Promise<void> {
     const srcToml = this.findInDir(this.toolsDir, 'opensteamtool.toml');
     if (!srcToml || !fs.existsSync(srcToml)) {
       throw new Error('TOOLS_MISSING:opensteamtool.toml');
     }
+    const content = fs.readFileSync(srcToml, 'utf-8');
+    if (!this.isTomlContentHealthy(content)) {
+      throw new Error('TOOLS_CORRUPT:opensteamtool.toml');
+    }
     if (!fs.existsSync(dstDir)) fs.mkdirSync(dstDir, { recursive: true });
     const targetToml = path.join(dstDir, 'opensteamtool.toml');
-    await this.retryOp(() => fs.copyFileSync(srcToml, targetToml));
+    await this.retryOp(() => this.writeFileAtomic(targetToml, content));
   }
 
-  // 清理早期版本遗留在 Steam\bin 下的影子模块克隆文件（非 Steam 官方文件）
+  // 清理早期版本遗留在 Steam\bin 下的影子模块克隆文件及已退役旧运行时 DLL
   static async cleanLegacyDiversionFiles(steamPath: string): Promise<void> {
     if (!steamPath) return
-    for (const f of ['diversion.dll', 'diversion64.dll']) {
+    const spec = getConfiguredSpec()
+    const retiredWithBak = getCleanupPlan(this.getMode(), spec).retiredWithBak
+    for (const rel of LEGACY_DIVERSION_FILES) {
       await this.retryOp(() => {
-        const p = path.join(steamPath, 'bin', f)
+        const p = path.join(steamPath, rel)
         if (fs.existsSync(p)) fs.unlinkSync(p)
       }).catch(() => {})
+    }
+    for (const dir of [steamPath, this.ostDir]) {
+      for (const f of retiredWithBak) {
+        await this.retryOp(() => {
+          const p = path.join(dir, f)
+          if (fs.existsSync(p)) fs.unlinkSync(p)
+        }).catch(() => {})
+      }
     }
   }
 
@@ -208,22 +253,19 @@ export class ModeSwitchService {
     await this.cleanLegacyDiversionFiles(steamPath)
     if (!this.toolsCacheReady()) return
 
-    const missingDlls = ['OpenSteamTool.dll', 'xinput1_4.dll'].filter(
-      dll => !fs.existsSync(path.join(steamPath, dll))
-    )
-    const tomlPath = path.join(steamPath, 'opensteamtool.toml')
-    const missingToml = !fs.existsSync(tomlPath)
-    const missingCr = ['cloud_redirect.dll', 'cloud_redirect_cli.exe'].some(name => {
-      const src = this.findInDir(this.toolsDir, name)
-      if (!src) return false
-      const dst = path.join(this.ostDir, name)
-      if (!fs.existsSync(dst)) return true
-      try {
-        return fs.statSync(src).size !== fs.statSync(dst).size
-      } catch {
-        return true
-      }
+    const spec = getConfiguredSpec()
+    const inspected = inspectDeployedArtifacts({
+      mode: 'classic',
+      activeRoot: steamPath,
+      ostDir: this.ostDir,
+      toolsDir: this.toolsDir,
+      spec,
+      tomlMode: 'healthy_only',
+      compareRootSizeWithTools: false
     })
+    const missingDlls = inspected.missingRootDlls
+    const missingToml = inspected.tomlInvalid
+    const missingCr = inspected.missingCrArtifacts.some(name => !!this.findInDir(this.toolsDir, name))
 
     if (missingDlls.length === 0 && !missingToml && !missingCr) return
 
@@ -239,6 +281,7 @@ export class ModeSwitchService {
     }
 
     if (missingToml) {
+      const tomlPath = path.join(steamPath, 'opensteamtool.toml')
       await this.installTomlToRoot(steamPath)
       this.setTomlKey(tomlPath, 'diversion', 'enabled', 'false')
       const cloudEnabled = Db.get<boolean>('user_pref_cloud_save') ?? true
@@ -501,23 +544,80 @@ export class ModeSwitchService {
     await this.retryOp(() => fs.cpSync(src, dst, { recursive: true }))
   }
 
+  /**
+   * 校验 opensteamtool.toml 内容完整性，拦截 NTFS 断电导致的 0x00 空字节填充或缺失核心段
+   */
+  static isTomlContentHealthy(content: string): boolean {
+    return checkTomlContentHealthy(content)
+  }
+
+  static isTomlFileHealthy(tomlPath: string): boolean {
+    if (!tomlPath || !fs.existsSync(tomlPath)) return false
+    try {
+      return this.isTomlContentHealthy(fs.readFileSync(tomlPath, 'utf-8'))
+    } catch {
+      return false
+    }
+  }
+
+  /**
+   * 原子写盘并强制 fsync 落盘，防止异常断电导致文件内容被 NTFS 置零
+   */
+  static writeFileAtomic(filePath: string, content: string): void {
+    const tmp = `${filePath}.tmp-${process.pid}-${Date.now()}`
+    let fd: number | null = null
+    try {
+      fd = fs.openSync(tmp, 'w')
+      fs.writeSync(fd, content, 0, 'utf-8')
+      fs.fsyncSync(fd)
+      fs.closeSync(fd)
+      fd = null
+      fs.renameSync(tmp, filePath)
+    } catch (err) {
+      if (fd !== null) {
+        try { fs.closeSync(fd) } catch {}
+      }
+      try {
+        if (fs.existsSync(tmp)) fs.unlinkSync(tmp)
+      } catch {}
+      throw err
+    }
+  }
+
+  private static applyTomlKey(content: string, section: string, key: string, value: string): string {
+    const sectionRegex = new RegExp(`(\\[${section}\\][\\s\\S]*?)(?=\\r?\\n\\[|$)`, 'i')
+    const kvLine = `${key} = ${value}`
+    if (sectionRegex.test(content)) {
+      return content.replace(sectionRegex, (sec) => {
+        const kre = new RegExp(`(${key}\\s*=\\s*)([^\\r\\n]+)`, 'i')
+        return kre.test(sec) ? sec.replace(kre, `$1${value}`) : `${sec.trimEnd()}\n${kvLine}\n`
+      })
+    }
+    return `${content.trimEnd()}\n\n[${section}]\n${kvLine}\n`
+  }
+
   static setTomlKey(tomlPath: string, section: string, key: string, value: string): boolean {
     try {
       if (!fs.existsSync(tomlPath)) return false
       let content = fs.readFileSync(tomlPath, 'utf-8')
-      const sectionRegex = new RegExp(`(\\[${section}\\][\\s\\S]*?)(?=\\n\\[|$)`, 'i')
-      const kvLine = `${key} = ${value}`
-      if (sectionRegex.test(content)) {
-        content = content.replace(sectionRegex, (sec) => {
-          const kre = new RegExp(`(${key}\\s*=\\s*)([^\\n]+)`, 'i')
-          return kre.test(sec) ? sec.replace(kre, `$1${value}`) : `${sec.trimEnd()}\n${kvLine}\n`
-        })
-      } else {
-        content = `${content.trimEnd()}\n\n[${section}]\n${kvLine}\n`
+      if (!this.isTomlContentHealthy(content)) {
+        const srcToml = this.findInDir(this.toolsDir, 'opensteamtool.toml')
+        if (!srcToml || !fs.existsSync(srcToml)) {
+          console.error('[ModeSwitchService] opensteamtool.toml 已损坏且缺少本地模板，拒绝追加写入:', tomlPath)
+          return false
+        }
+        const template = fs.readFileSync(srcToml, 'utf-8')
+        if (!this.isTomlContentHealthy(template)) {
+          console.error('[ModeSwitchService] 本地模板 opensteamtool.toml 也已损坏，拒绝覆盖:', srcToml)
+          return false
+        }
+        console.warn('[ModeSwitchService] 检测到 opensteamtool.toml 损坏或含空字节，已自动从本地模板重建:', tomlPath)
+        content = this.applyTomlKey(template, 'diversion', 'enabled', this.getMode() === 'pure' ? 'true' : 'false')
+        const cloudEnabled = Db.get<boolean>('user_pref_cloud_save') ?? true
+        content = this.applyTomlKey(content, 'cloud', 'enabled', cloudEnabled ? 'true' : 'false')
       }
-      const tmp = `${tomlPath}.tmp-${process.pid}`
-      fs.writeFileSync(tmp, content, 'utf-8')
-      fs.renameSync(tmp, tomlPath)
+      content = this.applyTomlKey(content, section, key, value)
+      this.writeFileAtomic(tomlPath, content)
       return true
     } catch (e: any) {
       console.error('[ModeSwitchService] toml 写入失败:', tomlPath, e?.message)
@@ -576,28 +676,25 @@ export class ModeSwitchService {
           console.warn('[ModeSwitchService] 模式切换时存量云存档迁移异常:', migErr)
         }
 
-        // 4. 清理旧 .bak 备份及早期 bin/diversion*.dll 遗产（包含 opensteamtool.toml.bak，剔除 CR）
+        // 4. 清理旧 .bak 备份及早期 bin/diversion*.dll 遗产（包含 opensteamtool.toml.bak 与已退役 DLL，剔除 CR）
+        const cleanupPlan = getCleanupPlan(target)
         await this.cleanLegacyDiversionFiles(steamPath)
-        for (const f of ['OpenSteamTool.dll', 'xinput1_4.dll', 'dwmapi.dll', 'opensteamtool.toml']) {
+        for (const f of cleanupPlan.sourceBakBases) {
           try { fs.unlinkSync(path.join(sourceRoot, `${f}.bak`)) } catch { }
         }
 
-        // 5. 净化段：切纯净模式时强力清空 Steam 根残留工件（加持指数退避重试，杜绝杀软占用导致残留，扫净历史残留）
-        if (target === 'pure') {
-          for (const f of ['OpenSteamTool.dll', 'xinput1_4.dll', 'opensteamtool.toml', 'cloud_redirect.dll', 'cloud_redirect_cli.exe', 'cloud_redirect.log']) {
-            await this.retryOp(() => {
-              const p = path.join(steamPath, f)
-              if (fs.existsSync(p)) fs.unlinkSync(p)
-            })
-          }
-        } else {
-          // 切经典模式时，清理 ostDir 下的旧核心件与 toml（保留 cloud_redirect）
-          for (const f of ['OpenSteamTool.dll', 'xinput1_4.dll', 'opensteamtool.toml']) {
-            await this.retryOp(() => {
-              const p = path.join(ostDir, f)
-              if (fs.existsSync(p)) fs.unlinkSync(p)
-            })
-          }
+        // 5. 净化段：切纯净模式时强力清空 Steam 根残留工件；切经典模式时清理 ostDir 下核心运行件与退役件
+        for (const f of cleanupPlan.steamPurgeFiles) {
+          await this.retryOp(() => {
+            const p = path.join(steamPath, f)
+            if (fs.existsSync(p)) fs.unlinkSync(p)
+          })
+        }
+        for (const f of cleanupPlan.ostPurgeFiles) {
+          await this.retryOp(() => {
+            const p = path.join(ostDir, f)
+            if (fs.existsSync(p)) fs.unlinkSync(p)
+          })
         }
 
         // 6. 插件 lua 目录全量覆盖迁移（以当前源端为唯一基准，零记账，杜绝旧文件残留）
@@ -633,16 +730,6 @@ export class ModeSwitchService {
           await this.copyDir(srcOstDir, path.join(destRoot, 'opensteamtool'))
           if (target === 'pure') {
             await this.retryOp(() => fs.rmSync(srcOstDir, { recursive: true, force: true }))
-          }
-        }
-
-        // 7. 纯净化：抹除 Steam 根历史弃用的 dwmapi 废弃入口（加持退避重试）
-        if (target === 'pure') {
-          for (const f of ['dwmapi.dll', 'dwmapi.dll.bak']) {
-            await this.retryOp(() => {
-              const p = path.join(steamPath, f)
-              if (fs.existsSync(p)) fs.unlinkSync(p)
-            })
           }
         }
       } catch (e: any) {

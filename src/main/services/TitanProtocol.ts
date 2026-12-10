@@ -14,6 +14,20 @@ import { ModeSwitchService } from './ModeSwitchService'
 import { CloudSaveService } from './CloudSaveService';
 import { PatternSyncService } from './PatternSyncService';
 import { DepotHealerService } from './DepotHealerService';
+import {
+    computeRetiredDlls,
+    getCleanupPlan,
+    getConfiguredSpec,
+    getConflictScanSpec,
+    getDeployTargetDllsForMode,
+    getExcludedProxyPatterns,
+    getRootDllsForMode,
+    inspectDeployedArtifacts,
+    isCrArtifact,
+    LEGACY_DIVERSION_FILES,
+    mergeUniqueNames,
+    resolveRuntimeDll
+} from '../utils/ostRuntimeArtifacts';
 
 export interface ProtocolConfig {
     app_id: string;
@@ -23,6 +37,7 @@ export interface ProtocolConfig {
     manifest_url?: string;
     manifest_mirrors?: string[];
     target_dlls?: string[];
+    runtime_dll?: string;
     fast_mode?: boolean;
     expected_engine_version?: number;
     allow_during_mode_switch?: boolean;
@@ -79,8 +94,7 @@ export class TitanProtocol {
     }
 
     private static isCrOstArtifact(name: string): boolean {
-        const lower = name.toLowerCase();
-        return lower === 'cloud_redirect.dll' || lower === 'cloud_redirect_cli.exe';
+        return isCrArtifact(name);
     }
 
     // ================= [ 第三方冲突扫描与安全隔离 (对齐排毒工具) ] =================
@@ -202,36 +216,12 @@ export class TitanProtocol {
             if (!report.summaryLabels.includes(label)) report.summaryLabels.push(label);
         };
 
-        // 1. TC 跨模式错位文件、旧版 .bak 与历史 diversion 残留
-        const modeCandidates: { dir: string; file: string; label: string }[] = [
-            { dir: steamPath, file: 'dwmapi.dll', label: 'dwmapi.dll' },
-            { dir: steamPath, file: 'dwmapi.dll.bak', label: 'dwmapi.dll.bak' },
-            { dir: steamPath, file: 'xinput1_4.dll.bak', label: 'xinput1_4.dll.bak' },
-            { dir: steamPath, file: 'OpenSteamTool.dll.bak', label: 'OpenSteamTool.dll.bak' },
-            { dir: steamPath, file: 'opensteamtool.toml.bak', label: 'opensteamtool.toml.bak' },
-            { dir: steamPath, file: path.join('bin', 'diversion.dll'), label: 'bin\\diversion.dll' },
-            { dir: steamPath, file: path.join('bin', 'diversion64.dll'), label: 'bin\\diversion64.dll' },
-            { dir: steamPath, file: 'cloud_redirect.dll', label: 'Steam\\cloud_redirect.dll' },
-            { dir: steamPath, file: 'cloud_redirect_cli.exe', label: 'Steam\\cloud_redirect_cli.exe' },
-            { dir: ostDir, file: 'xinput1_4.dll', label: 'ost\\xinput1_4.dll' },
-            { dir: ostDir, file: 'xinput1_4.dll.bak', label: 'ost\\xinput1_4.dll.bak' },
-            { dir: ostDir, file: 'OpenSteamTool.dll.bak', label: 'ost\\OpenSteamTool.dll.bak' }
-        ];
-        if (isPureMode) {
-            modeCandidates.push(
-                { dir: steamPath, file: 'xinput1_4.dll', label: 'xinput1_4.dll' },
-                { dir: steamPath, file: 'OpenSteamTool.dll', label: 'Steam\\OpenSteamTool.dll' },
-                { dir: steamPath, file: 'opensteamtool.toml', label: 'Steam\\opensteamtool.toml' }
-            );
-        } else {
-            modeCandidates.push(
-                { dir: ostDir, file: 'OpenSteamTool.dll', label: 'ost\\OpenSteamTool.dll' },
-                { dir: ostDir, file: 'opensteamtool.toml', label: 'ost\\opensteamtool.toml' }
-            );
-        }
-        const tcManagedRootNames = new Set([
-            'xinput1_4.dll', 'opensteamtool.dll', 'cloud_redirect.dll', 'cloud_redirect_cli.exe', 'dwmapi.dll'
-        ]);
+        // 1. TC 跨模式错位文件、旧版 .bak、已退役 DLL 与历史 diversion 残留
+        const { modeCandidates, managedRootNamesLower: tcManagedRootNames } = getConflictScanSpec(
+            isPureMode ? 'pure' : 'classic',
+            steamPath,
+            ostDir
+        );
         for (const item of modeCandidates) {
             if (fs.existsSync(path.join(item.dir, item.file))) {
                 report.modeConflictFiles.push({ dir: item.dir, file: item.file });
@@ -428,36 +418,17 @@ export class TitanProtocol {
         const results: DiagnosticItem[] = []
 
         // 1. DLL 完整性(TC-P8: 跟随引擎模式活根, 纯净模式工件在 TC\ost; CR 恒定钉死 ostDir)
+        const currentMode = ModeSwitchService.getMode()
         const ostRoot = ModeSwitchService.getRootSync(steamPath) || steamPath
-        // TC-P32: 纯净模式 ost 不再含 xinput 代理入口，自检清单依模式分离
-        const dlls = ModeSwitchService.getMode() === 'pure'
-            ? ['OpenSteamTool.dll', 'cloud_redirect.dll', 'cloud_redirect_cli.exe', 'opensteamtool.toml']
-            : ['xinput1_4.dll', 'OpenSteamTool.dll', 'cloud_redirect.dll', 'cloud_redirect_cli.exe', 'opensteamtool.toml'];
-        const missingDlls = dlls.filter(d => {
-            const checkDir = this.isCrOstArtifact(d)
-                ? ModeSwitchService.ostDir
-                : ostRoot;
-            const deployedPath = path.join(checkDir, d);
-            if (!fs.existsSync(deployedPath)) return true;
-            if (d.toLowerCase().endsWith('.dll') || d.toLowerCase() === 'cloud_redirect_cli.exe') {
-                const cachedDll = this.findDllInDir(ModeSwitchService.toolsDir, d);
-                if (cachedDll && fs.existsSync(cachedDll)) {
-                    try {
-                        if (fs.statSync(deployedPath).size !== fs.statSync(cachedDll).size) return true;
-                    } catch { return true; }
-                }
-            }
-            if (d.toLowerCase() === 'opensteamtool.toml') {
-                try {
-                    const tomlContent = fs.readFileSync(deployedPath, 'utf-8');
-                    const divSec = tomlContent.match(/\[diversion\][^\[]*/i);
-                    const enabledMatch = divSec ? divSec[0].match(/enabled\s*=\s*(true|false)/i) : null;
-                    const actualDiv = enabledMatch ? enabledMatch[1].toLowerCase() === 'true' : false;
-                    if (actualDiv !== (ModeSwitchService.getMode() === 'pure')) return true;
-                } catch { return true; }
-            }
-            return false;
+        const inspected = inspectDeployedArtifacts({
+            mode: currentMode,
+            activeRoot: ostRoot,
+            ostDir: ModeSwitchService.ostDir,
+            toolsDir: ModeSwitchService.toolsDir,
+            tomlMode: 'healthy_and_mode',
+            compareRootSizeWithTools: true
         })
+        const missingDlls = inspected.missingOrMismatched
         const toolsMeta = this.readToolsVersionMeta(ModeSwitchService.toolsDir);
         const hasPendingToolsExtract = toolsMeta.version > 0 && toolsMeta.extractedVersion < toolsMeta.version;
         const diagOk = missingDlls.length === 0 && !hasPendingToolsExtract;
@@ -1072,17 +1043,8 @@ export class TitanProtocol {
             
             await this.killSteam();
             
-            // 改造：CR 钉死 ostDir，绝对不从 Steam 根误杀；增加 opensteamtool.toml.bak 存量清理
-            const targetFiles = [
-                'xinput1_4.dll', 'xinput1_4.dll.bak',
-                'dwmapi.dll', 'dwmapi.dll.bak',
-                'OpenSteamTool.dll', 'OpenSteamTool.dll.bak',
-                'opensteamtool.toml', 'opensteamtool.toml.bak',
-                'cloud_redirect.dll', 'cloud_redirect_cli.exe',
-                'cloud_redirect.log',
-                path.join('bin', 'diversion.dll'),
-                path.join('bin', 'diversion64.dll')
-            ];
+            // 改造：CR 钉死 ostDir，绝对不从 Steam 根误杀；清单由动态运行时模块统一收敛
+            const targetFiles = getCleanupPlan(ModeSwitchService.getMode()).forceRestoreSteamFiles;
             
             let deletedFiles = 0;
             for (const file of targetFiles) {
@@ -1236,8 +1198,9 @@ export class TitanProtocol {
             }
             if (!fs.existsSync(taskDir)) fs.mkdirSync(taskDir, { recursive: true });
 
-            // 存量自愈：旧时代 dwmapi 劫持与早期 bin/diversion*.dll 影子克隆已废弃，部署时检测到则静默清理
-            for (const deadFile of ['dwmapi.dll', 'dwmapi.dll.bak', path.join('bin', 'diversion.dll'), path.join('bin', 'diversion64.dll')]) {
+            // 存量自愈：旧时代代理劫持与已退役运行时 DLL / diversion 残留统一按动态清理清单收敛清除
+            const earlyPurge = [...getCleanupPlan(ModeSwitchService.getMode()).retiredWithBak, ...LEGACY_DIVERSION_FILES];
+            for (const deadFile of earlyPurge) {
                 const deadPath = path.join(steamPath, deadFile);
                 if (fs.existsSync(deadPath)) {
                     try { fs.unlinkSync(deadPath); } catch {}
@@ -1267,14 +1230,13 @@ export class TitanProtocol {
                 this.assertWritableDir(ModeSwitchService.ostDir);
             }
 
-            // TC-P32: 源头收敛(Single Source of Truth) -- 纯净模式默认工件剔除 xinput，且收敛过滤入参
-            const fallbackDlls = ModeSwitchService.getMode() === 'pure'
-                ? ['OpenSteamTool.dll', 'cloud_redirect.dll', 'cloud_redirect_cli.exe']
-                : ['xinput1_4.dll', 'OpenSteamTool.dll', 'cloud_redirect.dll', 'cloud_redirect_cli.exe'];
-            const rawTargetDlls = config.target_dlls && config.target_dlls.length > 0 ? config.target_dlls : fallbackDlls;
-            const effectiveTargetDlls = ModeSwitchService.getMode() === 'pure'
-                ? rawTargetDlls.filter(d => d.toLowerCase() !== 'xinput1_4.dll')
-                : rawTargetDlls;
+            // TC-P32: 源头收敛(Single Source of Truth) -- 统一复用动态工件解析器，纯净模式剔除代理 DLL
+            const currentMode = ModeSwitchService.getMode();
+            const deploySpec = getConfiguredSpec({
+                target_dlls: config.target_dlls,
+                runtime_dll: config.runtime_dll
+            });
+            const effectiveTargetDlls = getDeployTargetDllsForMode(currentMode, deploySpec);
 
             const toolMirrors = config.tool_mirrors && config.tool_mirrors.length > 0 ? config.tool_mirrors : (config.tool_url ? [config.tool_url] : []);
             let manifestMirrors = config.manifest_mirrors && config.manifest_mirrors.length > 0 ? config.manifest_mirrors : (config.manifest_url ? [config.manifest_url] : []);
@@ -1347,28 +1309,36 @@ export class TitanProtocol {
 
                 this.broadcast(60, 'protocol.STATUS_VERIFY_IO', 'install');
 
-                // TC-P32: 纯净模式下执行双根物理净化(tc/ost 与 Steam 根)，彻底铲除历史 xinput 及其备份残留 (带退避重试)
-                if (ModeSwitchService.getMode() === 'pure') {
-                    for (const f of ['xinput1_4.dll', 'xinput1_4.dll.bak']) {
-                        await this.retryFileOpAsync(() => {
-                            const ostTarget = path.join(ostArtifactRoot, f);
-                            if (fs.existsSync(ostTarget)) fs.unlinkSync(ostTarget);
-                            const steamTarget = path.join(steamPath, f);
-                            if (fs.existsSync(steamTarget)) fs.unlinkSync(steamTarget);
-                        });
-                    }
+                // TC-P32: 清理历史退役工件与已退出清单项；纯净模式下同步从双根彻底铲除代理入口
+                const cleanupPlan = getCleanupPlan(currentMode, deploySpec);
+                const preDeployPurge = currentMode === 'pure'
+                    ? mergeUniqueNames(
+                        cleanupPlan.retiredWithBak,
+                        deploySpec.proxyDlls,
+                        deploySpec.proxyDlls.map(p => `${p}.bak`)
+                    )
+                    : cleanupPlan.retiredWithBak;
+                for (const f of preDeployPurge) {
+                    await this.retryFileOpAsync(() => {
+                        const ostTarget = path.join(ostArtifactRoot, f);
+                        if (fs.existsSync(ostTarget)) fs.unlinkSync(ostTarget);
+                        const steamTarget = path.join(steamPath, f);
+                        if (fs.existsSync(steamTarget)) fs.unlinkSync(steamTarget);
+                    });
+                }
+                for (const rel of LEGACY_DIVERSION_FILES) {
+                    await this.retryFileOpAsync(() => {
+                        const p = path.join(steamPath, rel);
+                        if (fs.existsSync(p)) fs.unlinkSync(p);
+                    }).catch(() => {});
                 }
 
                 // 改造：CR 运行件恒装 ostDir，从 rootDlls 中剔除，两模式下绝对不向 Steam 根写入 CR
-                const rootDlls = effectiveTargetDlls.filter(d => !this.isCrOstArtifact(d));
+                const rootDlls = getRootDllsForMode(currentMode, deploySpec);
                 await this.installDLL(toolsDir, ostArtifactRoot, rootDlls);
-                const crArtifacts: string[] = [];
-                if (effectiveTargetDlls.some(d => d.toLowerCase() === 'cloud_redirect.dll')) {
-                    crArtifacts.push('cloud_redirect.dll');
-                }
-                if (effectiveTargetDlls.some(d => d.toLowerCase() === 'cloud_redirect_cli.exe') || this.findDllInDir(toolsDir, 'cloud_redirect_cli.exe')) {
-                    crArtifacts.push('cloud_redirect_cli.exe');
-                }
+                const crArtifacts = deploySpec.crArtifacts.filter(
+                    cr => effectiveTargetDlls.some(d => d.toLowerCase() === cr.toLowerCase()) || !!this.findDllInDir(toolsDir, cr)
+                );
                 if (crArtifacts.length > 0) {
                     await this.installDLL(toolsDir, ModeSwitchService.ostDir, crArtifacts);
                 }
@@ -1395,10 +1365,18 @@ export class TitanProtocol {
                 const persistedVer = Math.max(config.expected_engine_version || 0, promotedMeta.extractedVersion || 0);
                 if (persistedVer > 0) {
                     const oldCfg = Db.get<any>(`engine_config_${engine}`) || {};
+                    const nextTargets = config.target_dlls && config.target_dlls.length > 0
+                        ? config.target_dlls
+                        : (Array.isArray(oldCfg.target_dlls) && oldCfg.target_dlls.length > 0 ? oldCfg.target_dlls : deploySpec.targetDlls);
+                    const nextRuntime = resolveRuntimeDll(nextTargets, config.runtime_dll ?? oldCfg.runtime_dll);
+                    const nextRetired = computeRetiredDlls(oldCfg, nextTargets, nextRuntime);
                     Db.set(`engine_config_${engine}`, {
                         ...oldCfg,
                         version: persistedVer,
                         engine_status: 'ready',
+                        target_dlls: nextTargets,
+                        runtime_dll: nextRuntime,
+                        retired_dlls: nextRetired,
                         updated_at: Date.now()
                     });
                 }
@@ -1450,35 +1428,22 @@ export class TitanProtocol {
 
     // 改造：CR 探测单独定向到 ostDir，并严格校验引擎版号对齐
     private static checkEnvironment(steamPath: string, targetDlls: string[], pluginDirName: string, engine: 'ost' = 'ost', expectedVersion?: number): boolean {
-        if (!fs.existsSync(path.join(ModeSwitchService.getActiveRoot(steamPath), 'config', pluginDirName))) return false;
+        const activeRoot = ModeSwitchService.getActiveRoot(steamPath);
+        if (!fs.existsSync(path.join(activeRoot, 'config', pluginDirName))) return false;
         if (!targetDlls || targetDlls.length === 0) return false;
         const toolsDir = ModeSwitchService.toolsDir;
-        for (const dll of targetDlls) {
-            const checkDir = this.isCrOstArtifact(dll)
-                ? ModeSwitchService.ostDir
-                : ModeSwitchService.getActiveRoot(steamPath);
-            const deployedDll = path.join(checkDir, dll);
-            if (!fs.existsSync(deployedDll)) return false;
-            // 校验已部署 DLL 与本地 tools 最新包尺寸是否一致，不一致则判定需要补覆盖更新
-            const cachedDll = this.findDllInDir(toolsDir, dll);
-            if (cachedDll && fs.existsSync(cachedDll)) {
-                try {
-                    if (fs.statSync(deployedDll).size !== fs.statSync(cachedDll).size) return false;
-                } catch { return false; }
-            }
-        }
-        if (!targetDlls.some(d => d.toLowerCase() === 'cloud_redirect_cli.exe')) {
-            const cachedCli = this.findDllInDir(toolsDir, 'cloud_redirect_cli.exe');
-            if (cachedCli && fs.existsSync(cachedCli)) {
-                const deployedCli = path.join(ModeSwitchService.ostDir, 'cloud_redirect_cli.exe');
-                try {
-                    if (!fs.existsSync(deployedCli) || fs.statSync(deployedCli).size !== fs.statSync(cachedCli).size) {
-                        return false;
-                    }
-                } catch { return false; }
-            }
-        }
-        if (!fs.existsSync(ModeSwitchService.getActiveTomlPath(steamPath))) return false;
+        const spec = getConfiguredSpec({ target_dlls: targetDlls });
+        const inspected = inspectDeployedArtifacts({
+            mode: ModeSwitchService.getMode(),
+            activeRoot,
+            ostDir: ModeSwitchService.ostDir,
+            toolsDir,
+            spec,
+            tomlMode: 'exists',
+            compareRootSizeWithTools: true
+        });
+        if (inspected.missingOrMismatched.length > 0) return false;
+
         const toolsMeta = this.readToolsVersionMeta(toolsDir);
         if (toolsMeta.version > 0 && toolsMeta.extractedVersion < toolsMeta.version) {
             return false;
@@ -1553,7 +1518,7 @@ export class TitanProtocol {
         for (const dll of targetDlls) {
             if (!this.findDllInDir(toolsDir, dll)) return false;
         }
-        if (!fs.existsSync(path.join(toolsDir, 'opensteamtool.toml'))) return false;
+        if (!ModeSwitchService.isTomlFileHealthy(path.join(toolsDir, 'opensteamtool.toml'))) return false;
 
         const verFile = path.join(toolsDir, 'tool_version.json');
         const meta = this.readToolsVersionMeta(toolsDir);
@@ -1610,13 +1575,18 @@ export class TitanProtocol {
             return;
         }
 
+        const sourceTomlContent = fs.readFileSync(sourceToml, 'utf-8');
+        if (!ModeSwitchService.isTomlContentHealthy(sourceTomlContent)) {
+            throw new Error('TOOLS_CORRUPT:opensteamtool.toml');
+        }
+
         const targetDir = path.dirname(targetToml);
         if (!fs.existsSync(targetDir)) {
             fs.mkdirSync(targetDir, { recursive: true });
         }
 
         await this.retryFileOpAsync(() => {
-            fs.copyFileSync(sourceToml, targetToml);
+            ModeSwitchService.writeFileAtomic(targetToml, sourceTomlContent);
         });
 
         console.log('[TitanProtocol] opensteamtool.toml 已纯覆盖部署');
@@ -1785,15 +1755,15 @@ export class TitanProtocol {
         expectedEngineVersion?: number,
         expectedSha256?: string
     ): Promise<void> {
-        // 按需解压：纯净模式不需要 xinput1_4.dll，直接由 7z 跳过不落盘
-        const needsXinput = targetDlls.some(d => d.toLowerCase() === 'xinput1_4.dll');
-        await ArchiveService.extract(zipPath, stageDir, needsXinput ? {} : { exclude: ['xinput1_4.dll'] });
+        // 按需解压：剔除当前模式不需要的代理入口 DLL（由动态目标列表驱动，避免不落盘污染）
+        const excludeProxies = getExcludedProxyPatterns(targetDlls);
+        await ArchiveService.extract(zipPath, stageDir, excludeProxies.length > 0 ? { exclude: excludeProxies } : {});
         for (const dll of targetDlls) {
             if (!this.findDllInDir(stageDir, dll)) {
                 throw new Error('TOOLS_PULL_INCOMPLETE');
             }
         }
-        if (!fs.existsSync(path.join(stageDir, 'opensteamtool.toml'))) {
+        if (!ModeSwitchService.isTomlFileHealthy(path.join(stageDir, 'opensteamtool.toml'))) {
             throw new Error('TOOLS_PULL_INCOMPLETE');
         }
         const existingMeta = this.readToolsVersionMeta(toolsDir);

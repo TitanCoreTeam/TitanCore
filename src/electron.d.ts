@@ -63,9 +63,10 @@ interface Window {
     ost: {
       getMode: () => Promise<'pure' | 'classic'>
       switchMode: (target: 'pure' | 'classic') => Promise<{ success: boolean; mode: 'pure' | 'classic'; error?: string }>
-      launchSteam: () => Promise<{ success: boolean; handshake: boolean; degraded?: boolean; protected?: boolean; patternFailed?: boolean; account?: string; accountName?: string; error?: string }>
+      launchSteam: () => Promise<{ success: boolean; handshake: boolean; degraded?: boolean; protected?: boolean; patternFailed?: boolean; account?: string; accountName?: string; missingFile?: string; error?: string }>
       launchSteamNative: () => Promise<{ success: boolean; native: boolean; error?: string }>
       scanAntiCheatGames: () => Promise<string[]>
+      openMedia: () => Promise<{ success: boolean; launched?: boolean; error?: string }>
     }
     invoke: (channel: string, ...args: any[]) => Promise<any>
     on: (channel: string, func: (...args: any[]) => void) => () => void

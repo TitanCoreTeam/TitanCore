@@ -1,522 +1,461 @@
 <template>
   <Teleport to="body">
     <Transition name="modal">
-      <div v-if="isOpen && resource" class="fixed inset-0 z-[999] flex items-center justify-center p-4 backdrop-blur-md" :class="currentTheme === 'paper' ? 'bg-[#353024]/30' : currentTheme === 'anime' ? 'bg-slate-900/40' : (currentTheme === 'minimal' ? 'bg-[#06080e]/80' : 'bg-black/80')" @click.self="handleBackdropClick">
-        <div 
-          class="w-[min(94vw,max(62rem,46vw),78rem)] h-[86vh] max-h-[920px] flex flex-col overflow-hidden relative animate-scale-in transition-all duration-300"
-          :class="currentTheme === 'paper'
-            ? 'rounded-2xl bg-[#fffdf7] border border-[rgba(90,78,56,0.14)] shadow-[0_24px_60px_-14px_rgba(62,54,38,0.22)] text-[#353024]'
-            : currentTheme === 'anime' 
-            ? 'rounded-3xl bg-white/95 border-2 border-[#ffc2d9] shadow-[0_20px_60px_rgba(255,140,185,0.22)] text-[#4a3240]' 
-            : (currentTheme === 'minimal'
-              ? 'rounded-3xl bg-[#0e1526]/78 backdrop-blur-3xl border border-white/20 shadow-[0_28px_70px_rgba(0,0,0,0.68),inset_0_1.5px_1px_rgba(255,255,255,0.38)] text-[#f4f8ff]'
-              : 'rounded-xl bg-[#0a0a0f]/95 backdrop-blur-xl border border-white/[0.08] shadow-[0_16px_48px_rgba(0,0,0,0.8)] text-white')"
+      <div
+        v-if="isOpen && resource"
+        class="fixed inset-0 z-[999] flex items-center justify-center p-4 backdrop-blur-md"
+        :class="T.backdrop"
+        @click.self="handleBackdropClick"
+      >
+        <div
+          class="w-[min(94vw,max(66rem,50vw),80rem)] h-[86vh] max-h-[920px] flex flex-col overflow-hidden relative animate-scale-in transition-all duration-300"
+          :class="T.shell"
         >
-          <!-- 顶部冷光/粉蓝丝线 -->
-          <div 
-            class="absolute inset-x-0 top-0 h-[2px] pointer-events-none z-50 transition-all duration-300"
-            :class="currentTheme === 'paper'
-              ? 'bg-gradient-to-r from-transparent via-[#667b48]/45 to-transparent'
-              : currentTheme === 'anime'
-              ? 'bg-gradient-to-r from-transparent via-[#ff85b3]/70 to-transparent'
-              : 'bg-gradient-to-r from-transparent via-[#00f3ff]/40 to-transparent'"
-          ></div>
+          <!-- Top accent hairline -->
+          <div class="absolute inset-x-0 top-0 h-[2px] pointer-events-none z-50 transition-all duration-300" :class="T.topLine"></div>
 
-          <!-- 关闭按钮（部署中禁用关闭） -->
-          <button 
-            @click="close" 
+          <!-- Close button (disabled while deploying) -->
+          <button
+            @click="close"
             :disabled="deployState === 'deploying'"
-            :class="[
-              deployState === 'deploying' ? 'opacity-20 cursor-not-allowed' : (currentTheme === 'paper' ? 'hover:bg-[#f6ebd0] hover:text-[#352d1e] hover:border-[#d4b77b] text-[#353024]' : currentTheme === 'anime' ? 'hover:bg-pink-100 text-[#1e192b]' : 'hover:bg-white/10 text-white/40 hover:text-white'),
-              currentTheme === 'paper' ? 'bg-[#fffdf7]/95 border-[rgba(90,78,56,0.16)]' : currentTheme === 'anime' ? 'bg-white/90 border-[#ff9ec7]' : 'bg-black/40 border-white/[0.06]'
-            ]"
-            class="absolute top-5 right-5 z-50 p-2.5 rounded-full transition-all border shadow-sm" 
+            class="absolute top-4 right-5 z-50 p-2.5 rounded-full transition-all border shadow-sm cursor-pointer"
+            :class="[T.closeBtn, deployState === 'deploying' ? 'opacity-25 cursor-not-allowed' : T.closeBtnHover]"
             :title="deployState === 'deploying' ? t('detail.deployingNoClose') : t('detail.closeEsc')"
           >
-            <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"></path></svg>
+            <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
           </button>
 
-          <!-- 顶部封面与横幅信息 (优化高度 clamp 防挤压) -->
-          <div class="relative h-[clamp(14rem,20vh,18rem)] shrink-0 overflow-hidden group" :class="currentTheme === 'paper' ? 'bg-[#ece4d2]' : currentTheme === 'anime' ? 'bg-[#f0f4fa]' : 'bg-[#050508]'">
+          <!-- Full-bleed Wide Hero Banner + Bottom-Right Vote Capsule -->
+          <div class="relative h-[clamp(11.5rem,17.5vh,14rem)] shrink-0 overflow-hidden group" :class="T.heroBg">
             <TitanImage
               :id="gameId || ''"
               :src="coverUrl"
               class="absolute inset-0 w-full h-full object-cover object-top transition-transform duration-700 group-hover:scale-105"
-              :class="currentTheme === 'paper' || currentTheme === 'anime' ? 'opacity-90' : 'opacity-85'"
+              :class="T.heroImgClass"
               :alt="props.title || ''"
             />
-            <div 
-              class="absolute inset-0 transition-colors duration-300"
-              :class="currentTheme === 'paper'
-                ? 'bg-gradient-to-t from-[#fffdf7] via-[#fffdf7]/60 to-transparent'
-                : currentTheme === 'anime' 
-                ? 'bg-gradient-to-t from-white via-white/60 to-transparent' 
-                : 'bg-gradient-to-t from-[#0a0a0f] via-[#0a0a0f]/50 to-transparent'"
-            ></div>
+            <div class="absolute inset-0 transition-colors duration-300" :class="T.heroOverlay"></div>
 
-            <div class="absolute bottom-6 left-10 right-10 flex items-end justify-between z-10">
-              <div>
-                <div class="flex items-center gap-2.5 mb-3">
-                  <span 
-                    class="text-xs font-mono tracking-wider px-3 py-1 border transition-colors"
-                    :class="currentTheme === 'paper'
-                      ? 'text-[#352d1e] bg-[#f2dfb4] border-[#d4b77b] rounded-lg font-semibold'
-                      : currentTheme === 'anime' 
-                      ? 'rounded text-[#ff66b2] bg-pink-50 border-pink-200 font-bold' 
-                      : 'rounded text-[#00f3ff] bg-[#00f3ff]/10 border-[#00f3ff]/30'"
-                  >
-                    {{ resource.type?.toUpperCase() || 'TITAN_PROTOCOL' }}
-                  </span>
-                  <span v-if="radarStatus === 'red'" class="text-xs font-mono tracking-wider px-3 py-1 border font-bold" :class="currentTheme === 'paper' ? 'text-[#993e32] bg-[#fbefe9] border-[#e3bcb3] rounded-lg font-semibold' : 'text-rose-500 bg-rose-50 rounded border-rose-200'">
+            <div class="absolute bottom-5 left-8 right-8 lg:left-10 lg:right-10 flex items-end justify-between gap-6 z-10">
+              <div class="min-w-0 flex-1">
+                <div v-if="radarStatus === 'red' || radarStatus === 'online'" class="flex flex-wrap items-center gap-2.5 mb-2.5">
+                  <span v-if="radarStatus === 'red'" class="text-sm font-mono tracking-wider px-3 py-0.5 border font-bold" :class="T.badgeDanger">
                     DENUVO PROTECTED
                   </span>
-                  <span v-else-if="radarStatus === 'online'" class="text-xs font-mono tracking-wider px-3 py-1 border font-bold" :class="currentTheme === 'paper' ? 'text-[#9a4d1c] bg-[#fdf2e9] border-[#e6c2a3] rounded-lg font-semibold' : 'text-orange-500 bg-orange-50 rounded border-orange-200'">
+                  <span v-else-if="radarStatus === 'online'" class="text-sm font-mono tracking-wider px-3 py-0.5 border font-bold" :class="T.badgeWarn">
                     ONLINE REQUIRED
                   </span>
                 </div>
-                <h1 
-                  class="text-3xl md:text-4xl lg:text-[2.5rem] font-black tracking-tight leading-tight transition-colors"
-                  :class="currentTheme === 'paper' ? 'text-[#353024] font-bold' : currentTheme === 'anime' ? 'text-[#1e192b]' : 'text-white drop-shadow-md'"
-                >
+                <h1 class="text-2xl md:text-3xl lg:text-[2rem] font-black tracking-tight leading-tight line-clamp-2 transition-colors m-0" :class="T.titleText">
                   {{ resource.basic?.title || t('detail.unknownResource') }}
                 </h1>
+              </div>
+
+              <!-- Community availability vote capsule (anchored in hero bottom-right to free left pane) -->
+              <div class="shrink-0 flex items-center overflow-hidden border transition-colors mb-0.5" :class="T.voteBox">
+                <button
+                  @click="castVote('up')"
+                  :disabled="hasVoted"
+                  class="flex items-center gap-2 px-3.5 py-2 transition-all cursor-pointer"
+                  :class="hasVoted ? 'opacity-75 cursor-default' : T.voteUpHover"
+                  :title="t('detail.voteUpTitle')"
+                >
+                  <span class="w-2.5 h-2.5 rounded-full" :class="T.voteUpDot"></span>
+                  <span class="text-sm font-mono font-bold" :class="T.voteCount">{{ upVotes }}</span>
+                </button>
+                <div class="w-px h-4" :class="T.dividerBg"></div>
+                <button
+                  @click="castVote('down')"
+                  :disabled="hasVoted"
+                  class="flex items-center gap-2 px-3.5 py-2 transition-all cursor-pointer"
+                  :class="hasVoted ? 'opacity-75 cursor-default' : T.voteDownHover"
+                  :title="t('detail.voteDownTitle')"
+                >
+                  <span class="w-2.5 h-2.5 rounded-full" :class="T.voteDownDot"></span>
+                  <span class="text-sm font-mono font-bold" :class="T.voteCount">{{ downVotes }}</span>
+                </button>
               </div>
             </div>
           </div>
 
-          <!-- 主内容区域：左侧元数据，右侧行动舱 -->
-          <div class="flex flex-1 overflow-hidden relative z-10 transition-colors" :class="currentTheme === 'paper' ? 'bg-[#fffdf7]' : currentTheme === 'anime' ? 'bg-white' : 'bg-[#0a0a0f]'">
-            <!-- 左侧：详情描述与状态 (2/3) -->
-            <div 
-              class="w-2/3 p-8 lg:p-10 overflow-y-auto custom-scrollbar border-r flex flex-col justify-between transition-colors"
-              :class="currentTheme === 'paper' ? 'border-[rgba(90,78,56,0.10)]' : currentTheme === 'anime' ? 'border-pink-100' : 'border-white/[0.05]'"
-            >
-              <div>
-                <!-- 头部：资源信息标题 + 投票胶囊 -->
-                <div class="flex items-center justify-between mb-6">
-                  <h3 
-                    class="font-bold flex items-center gap-2.5 text-lg my-0 transition-colors"
-                    :class="currentTheme === 'paper' ? 'text-[#353024]' : currentTheme === 'anime' ? 'text-[#1e192b]' : 'text-white'"
-                  >
-                    <span class="w-1.5 h-5 rounded-full" :class="currentTheme === 'paper' ? 'bg-[#667b48]' : currentTheme === 'anime' ? 'bg-[#ff85b3]' : 'bg-[#00f3ff]'"></span>
-                    {{ t('detail.resourceInfo') }}
-                  </h3>
+          <!-- Split Workspace: Left Pure Reading (63%), Right Decision Console (37%) -->
+          <div class="flex flex-1 overflow-hidden relative z-10 transition-colors" :class="T.bodyBg">
+            <!-- Left Pane: Radar/Stock Banners, Spacious Long Description, Footer Tags -->
+            <div class="w-[63%] px-8 lg:px-10 py-6 lg:py-7 overflow-y-auto custom-scrollbar flex flex-col gap-5">
+              <!-- Stock Indicator -->
+              <div v-if="stockRestockingFromProp" class="flex items-center gap-3 text-sm font-semibold border border-l-4 px-4 py-3" :class="T.alertWarn">
+                <span class="w-2.5 h-2.5 rounded-full animate-pulse shrink-0" :class="T.dotWarn"></span>
+                <span>{{ t('detail.stockRestocking') }}</span>
+              </div>
+              <div v-else-if="stockMissFromProp" class="flex items-center gap-3 text-sm font-semibold border border-l-4 px-4 py-3" :class="T.alertMuted">
+                <span class="w-2.5 h-2.5 rounded-full shrink-0" :class="T.dotMuted"></span>
+                <span>{{ t('detail.stockMiss') }}</span>
+              </div>
 
-                  <!-- 社区可用性投票 -->
-                  <div 
-                    class="flex items-center overflow-hidden border transition-colors"
-                    :class="currentTheme === 'paper' ? 'bg-[#f6f0e1] border-[rgba(90,78,56,0.13)] rounded-xl' : currentTheme === 'anime' ? 'bg-pink-50/50 border-pink-200 rounded-md' : 'bg-white/[0.03] border-white/[0.08] rounded-md'"
-                  >
-                    <button
-                      @click="castVote('up')"
-                      :disabled="hasVoted"
-                      :class="[
-                        hasVoted ? 'opacity-70 cursor-default' : (currentTheme === 'paper' ? 'hover:bg-[#eef4e8] active:scale-95' : currentTheme === 'anime' ? 'hover:bg-pink-100 active:scale-95' : 'hover:bg-[#00f3ff]/15 active:scale-95')
-                      ]"
-                      class="flex items-center gap-2 px-3.5 py-2 transition-all"
-                      :title="t('detail.voteUpTitle')"
-                    >
-                      <span class="w-2 h-2 rounded-full" :class="currentTheme === 'paper' ? 'bg-[#5c7d4c]' : currentTheme === 'anime' ? 'bg-[#ff85b3] shadow-[0_0_8px_#ff85b3]' : 'bg-[#00f3ff] shadow-[0_0_8px_#00f3ff]'"></span>
-                      <span class="text-sm font-mono font-bold" :class="currentTheme === 'paper' ? 'text-[#353024]' : currentTheme === 'anime' ? 'text-[#1e192b]' : 'text-white/90'">{{ upVotes }}</span>
-                    </button>
-                    <div class="w-px h-4" :class="currentTheme === 'paper' ? 'bg-[rgba(90,78,56,0.13)]' : currentTheme === 'anime' ? 'bg-pink-200' : 'bg-white/10'"></div>
-                    <button
-                      @click="castVote('down')"
-                      :disabled="hasVoted"
-                      :class="[
-                        hasVoted ? 'opacity-70 cursor-default' : (currentTheme === 'paper' ? 'hover:bg-[#fbefe9] active:scale-95' : currentTheme === 'anime' ? 'hover:bg-rose-100 active:scale-95' : 'hover:bg-rose-500/15 active:scale-95')
-                      ]"
-                      class="flex items-center gap-2 px-3.5 py-2 transition-all"
-                      :title="t('detail.voteDownTitle')"
-                    >
-                      <span class="w-2 h-2 rounded-full" :class="currentTheme === 'paper' ? 'bg-[#ba5243]' : 'bg-rose-400 shadow-[0_0_8px_#f43f5e]'"></span>
-                      <span class="text-sm font-mono font-bold" :class="currentTheme === 'paper' ? 'text-[#353024]' : currentTheme === 'anime' ? 'text-[#1e192b]' : 'text-white/90'">{{ downVotes }}</span>
-                    </button>
-                  </div>
+              <!-- Radar Notices (Lightweight left-accent strip, zero crowding) -->
+              <div v-if="radarStatus === 'red'" class="p-4 border border-l-4" :class="T.alertDanger">
+                <div class="text-base font-bold flex items-center gap-2.5 mb-1">
+                  <span class="relative flex h-3 w-3 shrink-0">
+                    <span class="animate-ping absolute inline-flex h-full w-full rounded-full opacity-75" :class="T.dotDanger"></span>
+                    <span class="relative inline-flex rounded-full h-3 w-3" :class="T.dotDanger"></span>
+                  </span>
+                  <span>{{ t('detail.radarDenuvoTitle') }}</span>
                 </div>
+                <div class="text-sm leading-relaxed">{{ t('detail.radarDenuvoDesc') }}</div>
+              </div>
 
-                <!-- 资源存量指示器 -->
-                <div v-if="fromSearch && stock === 'restocking'" class="mb-5 flex items-center gap-2.5 text-sm font-semibold border px-4 py-2.5 rounded-xl" :class="currentTheme === 'paper' ? 'text-[#7d5619] bg-[#fbf3df] border-[#e4cca0]' : 'text-amber-600 bg-amber-50 border-amber-200 rounded-lg'">
-                  <span class="w-2.5 h-2.5 rounded-full animate-pulse" :class="currentTheme === 'paper' ? 'bg-[#a87628]' : 'bg-amber-500'"></span>
-                  <span>{{ t('detail.stockRestocking') }}</span>
+              <div v-else-if="radarStatus === 'online'" class="p-4 border border-l-4" :class="T.alertWarn">
+                <div class="text-base font-bold flex items-center gap-2.5 mb-1">
+                  <span class="relative flex h-3 w-3 shrink-0">
+                    <span class="animate-ping absolute inline-flex h-full w-full rounded-full opacity-75" :class="T.dotWarn"></span>
+                    <span class="relative inline-flex rounded-full h-3 w-3" :class="T.dotWarn"></span>
+                  </span>
+                  <span>{{ t('detail.radarOnlineTitle') }}</span>
                 </div>
-                <div v-else-if="fromSearch && (stock === 'miss' || stock === 'dead')" class="mb-5 flex items-center gap-2.5 text-sm font-semibold border px-4 py-2.5 rounded-xl" :class="currentTheme === 'paper' ? 'text-[#6b6251] bg-[#f6f0e1] border-[rgba(90,78,56,0.14)]' : 'text-zinc-500 bg-slate-100 border-slate-200 rounded-lg'">
-                  <span class="w-2.5 h-2.5 rounded-full" :class="currentTheme === 'paper' ? 'bg-[#9b917e]' : 'bg-zinc-400'"></span>
-                  <span>{{ t('detail.stockMiss') }}</span>
+                <div class="text-sm leading-relaxed">{{ t('detail.radarOnlineDesc') }}</div>
+              </div>
+
+              <div v-else-if="radarStatus === 'yellow'" class="p-5 border border-l-4" :class="T.alertWarn">
+                <div class="text-lg font-bold flex items-center gap-2.5 mb-1.5">
+                  <span class="w-3.5 h-3.5 rounded shrink-0" :class="T.dotWarn"></span>
+                  <span>{{ isVipUser ? t('detail.radarYellowVipTitle') : t('detail.radarYellowFreeTitle') }}</span>
                 </div>
-
-                <!-- 雷达排障警示 - 红 -->
-                <div v-if="radarStatus === 'red'" class="mb-6 p-5" :class="currentTheme === 'paper' ? 'bg-[#fbefe9] border border-[#e3bcb3] rounded-xl' : currentTheme === 'anime' ? 'bg-rose-50 border border-rose-200 rounded-lg' : 'bg-rose-500/10 border border-rose-500/25 rounded-lg'">
-                  <div class="text-base font-bold flex items-center gap-2.5 mb-1.5" :class="currentTheme === 'paper' ? 'text-[#993e32]' : 'text-rose-500'">
-                    <span class="relative flex h-3 w-3">
-                      <span class="animate-ping absolute inline-flex h-full w-full rounded-full opacity-75" :class="currentTheme === 'paper' ? 'bg-[#ba5243]' : 'bg-rose-400'"></span>
-                      <span class="relative inline-flex rounded-full h-3 w-3" :class="currentTheme === 'paper' ? 'bg-[#ba5243]' : 'bg-rose-500'"></span>
-                    </span>
-                    {{ t('detail.radarDenuvoTitle') }}
-                  </div>
-                  <div class="text-sm leading-relaxed" :class="currentTheme === 'paper' ? 'text-[#7c342a]' : currentTheme === 'anime' ? 'text-rose-700' : 'text-rose-300/80'">{{ t('detail.radarDenuvoDesc') }}</div>
-                </div>
-
-                <!-- 雷达排障警示 - 全程联网/联机验证 -->
-                <div v-else-if="radarStatus === 'online'" class="mb-6 p-5" :class="currentTheme === 'paper' ? 'bg-[#fdf2e9] border border-[#e6c2a3] rounded-xl' : currentTheme === 'anime' ? 'bg-orange-50 border border-orange-200 rounded-lg' : 'bg-orange-500/10 border border-orange-500/25 rounded-lg'">
-                  <div class="text-base font-bold flex items-center gap-2.5 mb-1.5" :class="currentTheme === 'paper' ? 'text-[#9a4d1c]' : 'text-orange-500'">
-                    <span class="relative flex h-3 w-3">
-                      <span class="animate-ping absolute inline-flex h-full w-full rounded-full opacity-75" :class="currentTheme === 'paper' ? 'bg-[#c96a2b]' : 'bg-orange-400'"></span>
-                      <span class="relative inline-flex rounded-full h-3 w-3" :class="currentTheme === 'paper' ? 'bg-[#c96a2b]' : 'bg-orange-500'"></span>
-                    </span>
-                    {{ t('detail.radarOnlineTitle') }}
-                  </div>
-                  <div class="text-sm leading-relaxed" :class="currentTheme === 'paper' ? 'text-[#7a3f19]' : currentTheme === 'anime' ? 'text-orange-700' : 'text-orange-300/85'">{{ t('detail.radarOnlineDesc') }}</div>
-                </div>
-
-                <!-- 雷达排障警示 - 黄 (100%保留原版经典黄框体系，字号加大，纯净桌面端无冗余按钮) -->
-                <div v-else-if="radarStatus === 'yellow'" class="mb-6 p-5" :class="currentTheme === 'paper' ? 'bg-[#fbf3df] border border-[#e4cca0] rounded-xl' : currentTheme === 'anime' ? 'bg-amber-50 border border-amber-200 rounded-lg' : 'bg-amber-500/10 border border-amber-500/25 rounded-lg'">
-                  <div class="text-lg font-bold flex items-center gap-2.5 mb-2" :class="currentTheme === 'paper' ? 'text-[#7d5619]' : currentTheme === 'anime' ? 'text-amber-800' : 'text-amber-500'">
-                    <span class="w-3.5 h-3.5 rounded border shrink-0" :class="currentTheme === 'paper' ? 'bg-[#a87628] border-[#7d5619]' : 'bg-amber-500 border-black shadow-[0_0_6px_#eab308]'"></span>
-                    <span>{{ isVipUser ? t('detail.radarYellowVipTitle') : t('detail.radarYellowFreeTitle') }}</span>
-                  </div>
-                  <div class="text-base leading-relaxed" :class="currentTheme === 'paper' ? 'text-[#6e4e18]' : currentTheme === 'anime' ? 'text-amber-900/90' : 'text-amber-300/90'">
-                    {{ isVipUser ? t('detail.radarYellowVipDesc') : t('detail.radarYellowFreeDesc') }}
-                  </div>
-                </div>
-
-                <!-- 描述正文 (绝对高对比度：二次元下使用 #4a425a，彻底根除物理不可见缺陷) -->
-                <p 
-                  class="leading-relaxed text-base whitespace-pre-wrap font-sans transition-colors"
-                  :class="currentTheme === 'paper' ? 'text-[#4a4335] selection:bg-[#f2dfb4]/75' : currentTheme === 'anime' ? 'text-[#4a425a] selection:bg-pink-100' : 'text-[#94a3b8] selection:bg-[#00f3ff]/20'"
-                >
-                  {{ resource.basic?.desc || resource.meta?.description || t('detail.unknown') }}
-                </p>
-
-                <!-- 服务端广播 -->
-                <div v-if="displayNotice" class="mt-6 p-4 flex items-center gap-3" :class="currentTheme === 'paper' ? 'bg-[#fbf3df] border border-[#e4cca0] rounded-xl' : currentTheme === 'anime' ? 'bg-amber-50 border border-amber-200 rounded-lg' : 'bg-amber-500/10 border border-amber-500/25 rounded-lg'">
-                  <span class="text-sm font-bold tracking-wide shrink-0" :class="currentTheme === 'paper' ? 'text-[#7d5619]' : currentTheme === 'anime' ? 'text-amber-600' : 'text-amber-400'">公告</span>
-                  <span class="text-sm font-medium leading-relaxed" :class="currentTheme === 'paper' ? 'text-[#6e4e18]' : currentTheme === 'anime' ? 'text-amber-800' : 'text-amber-200'">{{ displayNotice }}</span>
+                <div class="text-base leading-relaxed">
+                  {{ isVipUser ? t('detail.radarYellowVipDesc') : t('detail.radarYellowFreeDesc') }}
                 </div>
               </div>
 
-              <!-- 底部标签列表 (二次元下浅紫粉底黑字高对比度) -->
-              <div 
-                class="mt-8 pt-5 border-t flex flex-wrap gap-2.5 transition-colors"
-                :class="currentTheme === 'paper' ? 'border-[rgba(90,78,56,0.10)]' : currentTheme === 'anime' ? 'border-pink-100' : 'border-white/[0.04]'"
+              <!-- Description Section -->
+              <div>
+                <h3 class="text-base font-bold flex items-center gap-2.5 tracking-wide mb-4" :class="T.sectionHeading">
+                  <span class="w-1.5 h-4 rounded-full" :class="T.accentBar"></span>
+                  <span>{{ t('detail.resourceInfo') }}</span>
+                </h3>
+                <p class="leading-[1.85] text-base whitespace-pre-wrap break-words font-sans transition-colors" :class="T.bodyText">
+                  {{ resource.basic?.desc || resource.meta?.description || t('detail.unknown') }}
+                </p>
+              </div>
+
+              <!-- Server Broadcast Notice -->
+              <div v-if="displayNotice" class="p-4 border border-l-4 flex items-center gap-3" :class="T.alertWarn">
+                <span class="text-sm font-bold tracking-wide shrink-0">{{ t('detail.noticeTag') }}</span>
+                <span class="text-sm font-medium leading-relaxed">{{ displayNotice }}</span>
+              </div>
+
+              <!-- Footer Strip anchored at bottom: Chinese Support + Positive Review Rate + AI Disclosure -->
+              <div
+                v-if="cnSupportLabel || (tcdbReviewPct !== null && tcdbReviewPct > 0) || tcdbAiContent"
+                class="mt-auto pt-5 border-t flex flex-wrap gap-2.5 transition-colors"
+                :class="T.dividerBorder"
               >
-                <span 
-                  v-for="tag in (resource.basic?.tags || [])" 
-                  :key="tag" 
-                  class="px-3 py-1.5 text-sm transition-colors font-mono"
-                  :class="currentTheme === 'paper'
-                    ? 'rounded-lg bg-[#f6f0e1] border border-[rgba(90,78,56,0.13)] text-[#6b6251] hover:text-[#352d1e] hover:border-[#d4b77b] hover:bg-[#f2dfb4]'
-                    : currentTheme === 'anime'
-                    ? 'rounded bg-[#f8f5ff] border border-[#e2d4f0] text-[#554c66] hover:text-[#ff66b2] hover:border-[#ff9ec7]'
-                    : 'rounded bg-white/[0.02] border border-white/[0.06] text-[#64748b] hover:text-[#00f3ff] hover:border-[#00f3ff]/30'"
-                >
-                  #{{ tag }}
-                </span>
                 <span
                   v-if="cnSupportLabel"
-                  class="px-3 py-1.5 text-sm transition-colors font-mono"
-                  :class="tcdbCnSupport === 0
-                    ? (currentTheme === 'paper'
-                        ? 'rounded-lg bg-[#f6f0e1] border border-[rgba(90,78,56,0.13)] text-[#8c816d]'
-                        : currentTheme === 'anime'
-                        ? 'rounded bg-[#f8f5ff] border border-[#e2d4f0] text-[#7c728f]'
-                        : 'rounded bg-white/[0.02] border border-white/[0.06] text-[#64748b]')
-                    : (currentTheme === 'paper'
-                        ? 'rounded-lg bg-[#eef4e8] border border-[#c7d8b8] text-[#3f5b32] font-semibold'
-                        : currentTheme === 'anime'
-                        ? 'rounded bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold'
-                        : 'rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 font-semibold')"
+                  class="px-3 py-1.5 text-sm transition-colors font-mono border"
+                  :class="tcdbCnSupport === 0 ? T.cnBadgeNone : T.cnBadgeActive"
                 >
                   {{ cnSupportLabel }}
                 </span>
                 <span
                   v-if="tcdbReviewPct !== null && tcdbReviewPct > 0"
-                  class="px-3 py-1.5 text-sm transition-colors font-mono"
-                  :class="currentTheme === 'paper'
-                    ? 'rounded-lg bg-[#fbf3df] border border-[#e4cca0] text-[#7d5619] font-semibold'
-                    : currentTheme === 'anime'
-                    ? 'rounded bg-amber-50 border border-amber-200 text-amber-700 font-semibold'
-                    : 'rounded bg-[#00f3ff]/10 border border-[#00f3ff]/25 text-[#00f3ff] font-semibold'"
+                  class="px-3 py-1.5 text-sm transition-colors font-mono font-semibold border"
+                  :class="T.reviewBadge"
                 >
                   {{ t('detail.reviewRate', { pct: tcdbReviewPct }) }}
+                </span>
+                <span
+                  v-if="tcdbAiContent"
+                  class="px-3 py-1.5 text-sm transition-colors font-mono border"
+                  :class="T.reviewBadge"
+                  :title="t('detail.aiDisclosedTooltip')"
+                >
+                  {{ t('detail.aiDisclosed') }}
                 </span>
               </div>
             </div>
 
-            <!-- 右侧：行动控制台与原位状态机 (带滚动保护) -->
-            <div 
-              class="w-1/3 p-6 lg:p-8 flex flex-col justify-between border-l relative overflow-y-auto custom-scrollbar transition-colors"
-              :class="currentTheme === 'paper' ? 'bg-[#f6f0e1] border-[rgba(90,78,56,0.10)]' : currentTheme === 'anime' ? 'bg-[#f8faff] border-pink-100' : 'bg-[#0d0e15]/80 border-white/[0.03]'"
-            >
-              <!-- 上半部分：额度与操作区 -->
-              <div class="space-y-6">
-                <!-- 每日配额胶囊 -->
-                <div 
-                  v-if="authStore.isLoggedIn" 
-                  class="flex items-center justify-between p-4 border transition-colors"
-                  :class="[
-                    currentTheme === 'paper' ? 'bg-[#fffdf7] border-[rgba(90,78,56,0.13)] rounded-xl shadow-sm' : currentTheme === 'anime' ? 'bg-white border-[#ffc2d9] rounded-2xl shadow-sm' : 'bg-white/[0.02] border-white/[0.06] rounded-lg',
-                    safeRemaining <= 0 && safeExtraRemaining <= 0 ? (currentTheme === 'paper' ? 'border-[#e3bcb3] bg-[#fbefe9]' : 'border-rose-500/30 bg-rose-500/5') : ''
-                  ]"
+            <!-- Right Pane: De-boxed Quota, Action Console (w/ Idle 2-Line Price Strip), Specs -->
+            <div class="w-[37%] p-6 lg:p-7 flex flex-col justify-between gap-5 overflow-y-auto custom-scrollbar transition-colors" :class="T.consoleBg">
+              <div class="flex-1 flex flex-col gap-5">
+                <!-- Lightweight Quota / Login Bar -->
+                <div
+                  v-if="authStore.isLoggedIn"
+                  class="flex items-center justify-between transition-colors"
+                  :class="[T.quotaRow, (safeRemaining <= 0 && safeExtraRemaining <= 0) ? T.quotaDangerBorder : '']"
                 >
-                  <div class="flex items-center gap-2.5 text-sm" :class="currentTheme === 'paper' ? 'text-[#6b6251]' : currentTheme === 'anime' ? 'text-[#64748b]' : 'text-[#94a3b8]'">
+                  <div class="flex items-center gap-2.5 text-sm font-medium" :class="T.mutedText">
                     <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" :class="quotaColorClass">
-                      <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
                     </svg>
                     <span>{{ t('detail.dailyQuota') }}</span>
                   </div>
                   <div class="text-base font-mono font-bold" :class="quotaColorClass">
                     <template v-if="quotaLoaded">
                       {{ safeRemaining }}/{{ safeLimit }}
-                      <span v-if="safeExtraRemaining > 0" :class="currentTheme === 'paper' ? 'text-[#a87628]' : currentTheme === 'anime' ? 'text-amber-600' : 'text-amber-400'">+{{ safeExtraRemaining }}</span>
+                      <span v-if="safeExtraRemaining > 0" :class="T.extraQuotaText">+{{ safeExtraRemaining }}</span>
                     </template>
-                    <template v-else>--/--</template>
+                    <template v-else>—/—</template>
                   </div>
                 </div>
 
-                <div v-else class="flex items-center justify-between p-3.5" :class="currentTheme === 'paper' ? 'bg-[#f2dfb4] border border-[#d4b77b] rounded-xl' : currentTheme === 'anime' ? 'bg-sky-50 border border-sky-200 rounded-lg' : 'bg-blue-500/10 border border-blue-500/20 rounded-lg'">
-                  <span class="text-sm" :class="currentTheme === 'paper' ? 'text-[#352d1e]' : currentTheme === 'anime' ? 'text-sky-800' : 'text-blue-300'">{{ t('detail.loginToDownload') }}</span>
-                  <button @click="showLoginToast" class="text-sm font-bold hover:underline" :class="currentTheme === 'paper' ? 'text-[#56693b] font-semibold' : currentTheme === 'anime' ? 'text-[#ff66b2]' : 'text-[#00f3ff]'">{{ t('detail.goLogin') }}</button>
+                <div v-else class="flex items-center justify-between p-4 border" :class="T.alertInfo">
+                  <span class="text-sm font-medium">{{ t('detail.loginToDownload') }}</span>
+                  <button @click="showLoginToast" class="text-sm font-bold hover:underline cursor-pointer" :class="T.accentText">{{ t('detail.goLogin') }}</button>
                 </div>
 
-                <!-- 状态机：原位卡片流转 -->
-                <div class="min-h-[260px] flex flex-col justify-center">
-                  <!-- 1. 部署进行中状态 (Deploying) -->
-                  <div 
-                    v-if="deployState === 'deploying'" 
-                    class="p-6 flex flex-col gap-5 animate-fade-in border"
-                    :class="currentTheme === 'paper' ? 'bg-[#eef4e8]/90 border-[#c7d8b8] rounded-xl' : currentTheme === 'anime' ? 'bg-pink-50/60 border-pink-200 rounded-lg' : 'bg-[#00f3ff]/[0.03] border-[#00f3ff]/30 rounded-lg'"
-                  >
+                <!-- 4-State Action Console (Vertically Centered, Unobstructed on Deploy/Error) -->
+                <div class="flex-1 flex flex-col justify-center">
+                  <!-- 1. Deploying -->
+                  <div v-if="deployState === 'deploying'" class="p-5 flex flex-col gap-4 animate-fade-in border" :class="T.stateDeploying">
                     <div class="flex items-center justify-between">
-                      <div class="flex items-center gap-3">
-                        <span class="w-3 h-3 rounded-full animate-ping" :class="currentTheme === 'paper' ? 'bg-[#5c7d4c]' : currentTheme === 'anime' ? 'bg-[#ff85b3]' : 'bg-[#00f3ff] shadow-[0_0_12px_#00f3ff]'"></span>
-                        <span class="text-sm font-mono font-bold tracking-wider uppercase" :class="currentTheme === 'paper' ? 'text-[#3f5b32] font-semibold' : currentTheme === 'anime' ? 'text-[#ff66b2]' : 'text-[#00f3ff]'">{{ t('detail.processing') }}</span>
+                      <div class="flex items-center gap-2.5">
+                        <span class="w-3 h-3 rounded-full animate-ping" :class="T.accentBar"></span>
+                        <span class="text-sm font-mono font-bold tracking-wider uppercase" :class="T.accentText">{{ t('detail.processing') }}</span>
                       </div>
-                      <span class="text-sm font-mono" :class="currentTheme === 'paper' ? 'text-[#353024] font-semibold' : currentTheme === 'anime' ? 'text-[#1e192b] font-bold' : 'text-white/70'">{{ localProgressPercent }}%</span>
+                      <span class="text-sm font-mono font-bold" :class="T.strongText">{{ localProgressPercent }}%</span>
                     </div>
 
-                    <!-- 精度微光进度条 -->
-                    <div class="h-2 w-full rounded-full overflow-hidden" :class="currentTheme === 'paper' ? 'bg-[#dbe6d2]' : currentTheme === 'anime' ? 'bg-pink-100' : 'bg-white/[0.08]'">
-                      <div 
-                        class="h-full transition-all duration-300"
-                        :class="currentTheme === 'paper' ? 'bg-[#667b48]' : currentTheme === 'anime' ? 'bg-gradient-to-r from-[#ff7eb3] to-[#ffb1d2]' : 'bg-[#00f3ff] shadow-[0_0_10px_#00f3ff]'"
-                        :style="{ width: `${localProgressPercent}%` }"
-                      ></div>
+                    <div class="h-2 w-full rounded-full overflow-hidden" :class="T.progressTrack">
+                      <div class="h-full transition-all duration-300" :class="T.progressFill" :style="{ width: `${localProgressPercent}%` }"></div>
                     </div>
 
-                    <div class="text-sm font-sans leading-relaxed min-h-[40px]" :class="currentTheme === 'paper' ? 'text-[#6b6251]' : currentTheme === 'anime' ? 'text-[#4a425a]' : 'text-[#94a3b8]'">
+                    <div class="text-sm leading-relaxed min-h-[38px]" :class="T.bodyText">
                       {{ currentStatusText || t('detail.syncingRepo') }}
                     </div>
 
-                    <div 
-                      class="text-xs font-mono flex items-center justify-between border-t pt-3"
-                      :class="currentTheme === 'paper' ? 'border-[#c7d8b8] text-[#6b6251]' : currentTheme === 'anime' ? 'border-pink-100 text-[#64748b]' : 'border-white/[0.06] text-white/30'"
-                    >
-                      <span>APPID: {{ effectiveAppId }}</span>
-                      <span class="font-bold" :class="currentTheme === 'paper' ? 'text-[#7d5619]' : currentTheme === 'anime' ? 'text-amber-600' : 'text-amber-400/80'">{{ t('detail.doNotInterrupt') }}</span>
+                    <div class="text-[13px] font-mono flex items-center justify-between border-t pt-3" :class="T.dividerBorder">
+                      <span :class="T.mutedText">APPID: {{ effectiveAppId }}</span>
+                      <span class="font-bold" :class="T.warnText">{{ t('detail.doNotInterrupt') }}</span>
                     </div>
                   </div>
 
-                  <!-- 2. 部署成功就绪状态 (Success) -->
-                  <div 
-                    v-else-if="deployState === 'success'" 
-                    class="p-6 flex flex-col gap-5 animate-fade-in border"
-                    :class="currentTheme === 'paper' ? 'bg-[#eef4e8] border-[#c7d8b8] rounded-xl' : currentTheme === 'anime' ? 'bg-emerald-50 border-emerald-200 rounded-lg' : 'bg-emerald-500/[0.05] border-emerald-500/30 rounded-lg'"
-                  >
-                    <div class="flex items-center gap-2.5 font-bold text-base" :class="currentTheme === 'paper' ? 'text-[#3f5b32]' : currentTheme === 'anime' ? 'text-emerald-700' : 'text-emerald-400'">
-                      <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"></path></svg>
+                  <!-- 2. Success -->
+                  <div v-else-if="deployState === 'success'" class="p-5 flex flex-col gap-4 animate-fade-in border" :class="T.stateSuccess">
+                    <div class="flex items-center gap-2.5 font-bold text-base" :class="T.successText">
+                      <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                      </svg>
                       <span>{{ t('detail.terminalDone') }}</span>
                     </div>
 
-                    <!-- 重启 Steam 醒目提示条（仅当部署时 Steam 已在运行中、错过初次加载生效时机时出现） -->
-                    <div 
-                      v-if="needRestartSteam" 
-                      class="p-3.5 border flex items-start gap-3"
-                      :class="currentTheme === 'paper'
-                        ? 'bg-[#fbf3df] border-[#e4cca0] text-[#7d5619] rounded-xl'
-                        : currentTheme === 'anime' 
-                        ? 'rounded-lg bg-amber-50 border-amber-200 text-amber-800 shadow-sm' 
-                        : 'rounded-lg bg-amber-400/10 border-amber-400/30 text-amber-300 shadow-[0_0_15px_rgba(251,191,36,0.1)]'"
-                    >
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="shrink-0 mt-0.5" :class="currentTheme === 'paper' ? 'text-[#a87628]' : 'text-amber-400'">
-                        <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
-                        <line x1="12" y1="9" x2="12" y2="13"></line>
-                        <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                    <div v-if="needRestartSteam" class="p-3.5 border border-l-4 flex items-start gap-3" :class="T.alertWarn">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" class="shrink-0 mt-0.5">
+                        <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                        <line x1="12" y1="9" x2="12" y2="13" />
+                        <line x1="12" y1="17" x2="12.01" y2="17" />
                       </svg>
-                      <div class="flex flex-col gap-0.5">
-                        <span class="text-xs font-bold">{{ t('detail.restartSteamTitle') || '请退出并重启 Steam 客户端' }}</span>
-                        <span class="text-xs opacity-90 leading-relaxed">{{ t('detail.stRestartSteamHint') }}</span>
+                      <div class="flex flex-col gap-1">
+                        <span class="text-sm font-bold">{{ t('detail.restartSteamTitle') || '请退出并重启 Steam 客户端' }}</span>
+                        <span class="text-sm leading-relaxed">{{ t('detail.stRestartSteamHint') }}</span>
                       </div>
                     </div>
 
-                    <!-- 新手指南步骤 -->
-                    <div 
-                      class="p-4 border space-y-2.5 transition-all" 
-                      :class="currentTheme === 'paper'
-                        ? 'bg-[#fffdf7] border-[#c7d8b8] rounded-xl shadow-sm'
-                        : currentTheme === 'anime' 
-                        ? 'rounded-lg bg-white border-emerald-100 shadow-sm' 
-                        : (currentTheme === 'minimal' 
-                          ? 'rounded-lg bg-[#0e1626]/70 border-[#00f2ff]/20 shadow-[0_0_20px_rgba(0,242,255,0.06)]' 
-                          : 'rounded-lg bg-black/40 border-white/[0.04]')"
-                    >
-                      <div 
-                        class="text-sm font-semibold flex items-center gap-2" 
-                        :class="currentTheme === 'paper'
-                          ? 'text-[#353024]'
-                          : currentTheme === 'anime' 
-                          ? 'text-[#1e192b]' 
-                          : (currentTheme === 'minimal' ? 'text-[#00f2ff]' : 'text-white/90')"
-                      >
+                    <div class="p-4 border space-y-2" :class="T.consoleCard">
+                      <div class="text-sm font-semibold flex items-center gap-2" :class="T.strongText">
                         <span>💡</span>
                         <span>{{ displayGuideTitle }}</span>
                       </div>
-                      <ol 
-                        class="text-xs space-y-2 pl-5 list-decimal leading-relaxed" 
-                        :class="currentTheme === 'paper'
-                          ? 'text-[#6b6251]'
-                          : currentTheme === 'anime' 
-                          ? 'text-[#4a425a]' 
-                          : (currentTheme === 'minimal' ? 'text-zinc-300' : 'text-[#94a3b8]')"
-                      >
+                      <ol class="text-sm space-y-1.5 pl-5 list-decimal leading-relaxed m-0" :class="T.mutedText">
                         <li v-for="(step, idx) in displayGuideSteps" :key="idx">{{ step }}</li>
                       </ol>
                     </div>
 
-                    <button
-                      @click="close"
-                      class="w-full py-3 font-bold text-sm transition-all cursor-pointer"
-                      :class="currentTheme === 'paper'
-                        ? 'bg-[#5c7d4c] hover:bg-[#4d6a3f] text-[#fffdf7] rounded-xl shadow-sm font-semibold'
-                        : currentTheme === 'anime' 
-                        ? 'rounded-lg bg-gradient-to-r from-emerald-400 to-teal-400 text-white shadow-md hover:brightness-105' 
-                        : (currentTheme === 'minimal'
-                          ? 'rounded-lg bg-gradient-to-r from-[#00f2ff] to-[#00c8ff] hover:brightness-110 text-black font-black shadow-[0_0_16px_rgba(0,242,255,0.25)]'
-                          : 'rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black shadow-[0_0_16px_rgba(16,185,129,0.25)]')"
-                    >
+                    <button @click="close" class="w-full h-[50px] font-bold text-base transition-all cursor-pointer" :class="T.successBtn">
                       {{ t('detail.finishClose') }}
                     </button>
                   </div>
 
-                  <!-- 3. 部署拦截与报错状态 (Error - 带重试与诊断复制) -->
-                  <div 
-                    v-else-if="deployState === 'error'" 
-                    class="p-6 flex flex-col gap-4 animate-fade-in border"
-                    :class="currentTheme === 'paper' ? 'bg-[#fbefe9] border-[#e3bcb3] rounded-xl' : currentTheme === 'anime' ? 'bg-rose-50 border-rose-200 rounded-lg' : 'bg-rose-500/[0.05] border-rose-500/30 rounded-lg'"
-                  >
-                    <div class="flex items-center gap-2.5 font-bold text-base" :class="currentTheme === 'paper' ? 'text-[#993e32]' : currentTheme === 'anime' ? 'text-rose-600' : 'text-rose-400'">
-                      <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"></path></svg>
+                  <!-- 3. Error (Dynamic Out-of-Stock vs Client/Deploy Error Reporting) -->
+                  <div v-else-if="deployState === 'error'" class="p-5 flex flex-col gap-4 animate-fade-in border" :class="T.stateError">
+                    <div class="flex items-center gap-2 font-bold text-base" :class="T.dangerText">
+                      <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                      </svg>
                       <span>{{ t('detail.terminalFailed') }}</span>
                     </div>
 
-                    <div 
-                      class="text-sm leading-relaxed p-4 border max-h-[180px] overflow-y-auto custom-scrollbar break-words"
-                      :class="currentTheme === 'paper' ? 'bg-[#fffdf7] border-[#e3bcb3] text-[#7c342a] rounded-xl' : currentTheme === 'anime' ? 'bg-white border-rose-200 text-rose-800 rounded-lg' : 'bg-black/40 border-rose-500/20 text-rose-200/90 rounded-lg'"
-                    >
-                      {{ lastErrorLog || t('detail.unknownComm') }}
-                      <div v-if="lastErrorCode" class="font-mono text-xs mt-1.5 break-all" :class="currentTheme === 'paper' ? 'text-[#993e32]/85' : currentTheme === 'anime' ? 'text-rose-600' : 'text-rose-400/60'">CODE: {{ lastErrorCode }}</div>
+                    <div class="text-sm leading-relaxed p-4 border max-h-[160px] overflow-y-auto custom-scrollbar break-words" :class="T.consoleCard">
+                      <span :class="T.bodyText">{{ lastErrorLog || t('detail.unknownComm') }}</span>
+                      <div v-if="lastErrorCode" class="font-mono text-sm mt-1.5 break-all" :class="T.dangerText">CODE: {{ lastErrorCode }}</div>
                     </div>
 
                     <div class="flex gap-2.5">
                       <button
+                        v-if="effectiveStockIssue"
+                        @click="submitFeedbackReport('restock')"
+                        :disabled="isSubmittingReport"
+                        class="flex-1 py-3 px-3 font-bold text-sm transition-all cursor-pointer disabled:opacity-55"
+                        :class="T.primaryBtn"
+                      >
+                        {{ isSubmittingReport ? t('detail.reportSubmitting') : restockButtonLabel }}
+                      </button>
+                      <button
                         @click="handleDeploy"
-                        class="flex-1 py-3 font-bold text-sm transition-all border"
-                        :class="currentTheme === 'paper'
-                          ? 'bg-[#ba5243] hover:bg-[#a34235] text-[#fffdf7] border-[#ba5243] rounded-xl font-semibold'
-                          : currentTheme === 'anime' 
-                          ? 'rounded-lg bg-rose-500 text-white hover:bg-rose-600 border-rose-500' 
-                          : 'rounded-lg bg-white/10 hover:bg-white/20 text-white border-white/10'"
+                        class="flex-1 py-3 px-3 font-bold text-sm transition-all border cursor-pointer"
+                        :class="effectiveStockIssue ? T.secondaryBtn : T.dangerBtn"
                       >
                         {{ t('collection.retry') }}
                       </button>
                       <button
+                        v-if="!effectiveStockIssue"
+                        @click="submitFeedbackReport('bug')"
+                        :disabled="isSubmittingReport"
+                        class="flex-1 py-3 px-3 font-bold text-sm transition-all border cursor-pointer disabled:opacity-55"
+                        :class="T.primaryBtn"
+                      >
+                        {{ isSubmittingReport ? t('detail.reportSubmitting') : t('detail.bugReportBtn') }}
+                      </button>
+                    </div>
+
+                    <div class="flex items-center justify-between gap-2">
+                      <button
+                        v-if="effectiveStockIssue"
+                        @click="submitFeedbackReport('bug')"
+                        :disabled="isSubmittingReport"
+                        class="text-sm font-medium hover:underline cursor-pointer"
+                        :class="T.mutedText"
+                      >
+                        {{ t('detail.bugReportBtn') }}
+                      </button>
+                      <span v-else></span>
+                      <button
                         @click="copyDiagnosticReport"
-                        class="px-4 py-3 font-bold text-sm transition-all border"
-                        :class="currentTheme === 'paper'
-                          ? 'bg-[#fffdf7] text-[#993e32] hover:bg-[#f5dfd9] border-[#e3bcb3] rounded-xl font-semibold'
-                          : currentTheme === 'anime'
-                          ? 'rounded-lg bg-white text-rose-600 hover:bg-rose-50 border-rose-200'
-                          : 'rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border-rose-500/30'"
+                        class="text-sm font-medium hover:underline cursor-pointer"
+                        :class="T.mutedText"
                         :title="t('detail.copyDiagTitle')"
                       >
                         {{ t('detail.copyDiag') }}
                       </button>
                     </div>
+
+                    <div v-if="latestReportReceipt" class="p-3.5 border text-sm flex items-center justify-between gap-2" :class="T.alertSuccess">
+                      <span class="font-medium truncate">{{ t('detail.reportSuccess', { id: latestReportReceipt.id }) }}</span>
+                      <button @click="goToFeedbackCenter" class="shrink-0 font-bold underline cursor-pointer">{{ t('detail.viewInFeedback') }}</button>
+                    </div>
                   </div>
 
-                  <!-- 4. 默认待命状态 (Idle) -->
+                  <!-- 4. Idle -->
                   <div v-else class="space-y-4">
-                    <div v-if="quotaError" class="p-3.5 text-center" :class="currentTheme === 'paper' ? 'bg-[#fbefe9] border border-[#e3bcb3] rounded-xl' : currentTheme === 'anime' ? 'bg-rose-50 border border-rose-200 rounded-lg' : 'bg-rose-500/10 border border-rose-500/30 rounded-lg'">
-                      <span class="text-sm font-bold" :class="currentTheme === 'paper' ? 'text-[#993e32]' : currentTheme === 'anime' ? 'text-rose-600' : 'text-rose-400'">{{ quotaError }}</span>
+                    <div v-if="quotaError" class="p-3.5 text-center border text-sm font-bold" :class="T.alertDanger">
+                      {{ quotaError }}
                     </div>
 
-                    <!-- 协议单主按钮 (二次元浅色模式标准渐变 1:1 对标 3.html) -->
-                    <div v-if="displayMirrors.length === 0 && !isFetching">
+                    <!-- Out-of-Stock / Restocking Interactive Report Button -->
+                    <div v-if="isStockOutIdle" class="space-y-3">
+                      <div class="p-3.5 border border-l-4 text-sm leading-relaxed" :class="stockRestockingFromProp ? T.alertWarn : T.alertMuted">
+                        {{ stockRestockingFromProp ? t('detail.resRestocking') : t('detail.resNotListed') }}
+                      </div>
+                      <button
+                        @click="submitFeedbackReport('restock')"
+                        :disabled="isSubmittingReport"
+                        class="w-full h-[52px] font-bold text-base tracking-wide transition-all cursor-pointer active:scale-[0.99] disabled:opacity-55"
+                        :class="T.primaryBtn"
+                      >
+                        {{ isSubmittingReport ? t('detail.reportSubmitting') : restockButtonLabel }}
+                      </button>
+                      <p v-if="!authStore.isLoggedIn" class="text-sm text-center m-0" :class="T.mutedText">{{ t('detail.needLogin') }}</p>
+                    </div>
+
+                    <!-- Normal Deploy / Fetch Link Button -->
+                    <div v-else-if="displayMirrors.length === 0 && !isFetching">
                       <button
                         @click="isProtocol ? handleDeploy() : fetchLinks()"
                         :disabled="isDeployBtnDisabled"
-                        class="w-full py-4 disabled:cursor-not-allowed font-black text-base tracking-wide transition-all hover:scale-[1.01] active:scale-[0.99]"
-                        :class="[
-                          currentTheme === 'paper'
-                            ? 'bg-[#667b48] hover:bg-[#56693b] text-[#fffdf7] shadow-[0_6px_16px_rgba(102,123,72,0.24)] rounded-xl font-semibold disabled:opacity-55 disabled:bg-[#e5decb] disabled:text-[#8f8572]'
-                            : currentTheme === 'anime'
-                            ? 'rounded-2xl bg-gradient-to-r from-[#ff7eb3] via-[#ff94c2] to-[#ffb1d2] text-white shadow-[0_6px_20px_rgba(255,133,179,0.35)] hover:brightness-105 disabled:opacity-40 disabled:from-slate-200 disabled:to-slate-300 disabled:text-slate-500'
-                            : 'rounded-lg bg-[#00f3ff] hover:bg-[#2bf5ff] text-black shadow-[0_0_24px_rgba(0,243,255,0.2)] hover:shadow-[0_0_32px_rgba(0,243,255,0.35)] disabled:bg-zinc-800 disabled:text-zinc-500 disabled:border disabled:border-zinc-700/50'
-                        ]"
+                        class="w-full h-[52px] disabled:cursor-not-allowed text-base tracking-wide transition-all hover:scale-[1.01] active:scale-[0.99] cursor-pointer"
+                        :class="T.primaryBtn"
                       >
                         {{ deployBtnText }}
                       </button>
-                      <p v-if="!authStore.isLoggedIn" class="text-xs text-center mt-3" :class="currentTheme === 'paper' ? 'text-[#9b917e]' : currentTheme === 'anime' ? 'text-slate-400' : 'text-zinc-500'">{{ t('detail.needLogin') }}</p>
+                      <p v-if="!authStore.isLoggedIn" class="text-sm text-center mt-3 mb-0" :class="T.mutedText">{{ t('detail.needLogin') }}</p>
                     </div>
 
-                    <!-- 载入节点 Spinner -->
-                    <div v-if="isFetching" class="py-10 flex flex-col items-center justify-center" :class="currentTheme === 'paper' ? 'text-[#6b6251]' : currentTheme === 'anime' ? 'text-slate-500' : 'text-zinc-500'">
-                      <div class="w-8 h-8 border-2 rounded-full animate-spin mb-4" :class="currentTheme === 'paper' ? 'border-[#d4b77b]/50 border-t-[#667b48]' : currentTheme === 'anime' ? 'border-pink-200 border-t-[#ff85b3]' : 'border-zinc-700 border-t-[#00f3ff]'"></div>
+                    <!-- Fetching Links Spinner -->
+                    <div v-else-if="isFetching" class="py-8 flex flex-col items-center justify-center" :class="T.mutedText">
+                      <div class="w-8 h-8 border-2 rounded-full animate-spin mb-3" :class="T.spinnerClass"></div>
                       <span class="text-sm font-mono">{{ t('detail.fetchingLinks') }}</span>
                     </div>
 
-                    <!-- 节点下载列表 -->
+                    <!-- Mirrors List -->
                     <div v-else-if="displayMirrors.length > 0" class="space-y-2.5 max-h-[240px] overflow-y-auto custom-scrollbar pr-1">
                       <button
                         v-for="m in displayMirrors"
                         :key="m.id || m.url"
                         @click="triggerDownload(m)"
                         :disabled="isProcessingMirror(m.id || m.url)"
-                        class="w-full text-left p-3.5 border transition-all flex items-center justify-between"
-                        :class="currentTheme === 'paper'
-                          ? 'bg-[#fffdf7] hover:bg-[#f6ebd0]/80 border-[rgba(90,78,56,0.13)] hover:border-[#d4b77b] rounded-xl'
-                          : currentTheme === 'anime'
-                          ? 'rounded-2xl bg-white hover:bg-pink-50/50 border-[#ffd6e7] hover:border-[#ffa6ca]'
-                          : 'rounded-lg bg-white/[0.02] hover:bg-white/[0.06] border-white/[0.06] hover:border-[#00f3ff]/40'"
+                        class="w-full text-left p-3.5 border transition-all flex items-center justify-between cursor-pointer"
+                        :class="T.mirrorCard"
                       >
-                        <div class="flex items-center gap-3">
-                          <div class="w-8 h-8 flex items-center justify-center text-sm" :class="currentTheme === 'paper' ? 'bg-[#f2dfb4] text-[#352d1e] rounded-lg' : currentTheme === 'anime' ? 'rounded bg-pink-100 text-[#ff66b2]' : 'rounded bg-black/40 text-[#00f3ff]'">
+                        <div class="flex items-center gap-3 min-w-0">
+                          <div class="w-8 h-8 shrink-0 flex items-center justify-center text-sm" :class="T.mirrorIcon">
                             <span v-if="isProcessingMirror(m.id || m.url)" class="animate-spin">⟳</span>
                             <span v-else>{{ m.type === 'cloud_drive' ? '☁' : '↓' }}</span>
                           </div>
-                          <div>
-                            <div class="text-sm font-bold" :class="currentTheme === 'paper' ? 'text-[#353024] font-semibold' : currentTheme === 'anime' ? 'text-[#1e192b]' : 'text-white/90'">{{ m.name || t('detail.mirrorDefaultName') }}</div>
-                            <div class="text-xs font-mono" :class="currentTheme === 'paper' ? 'text-[#6b6251]' : currentTheme === 'anime' ? 'text-[#64748b]' : 'text-zinc-500'">{{ m.type?.toUpperCase() || t('detail.mirrorDirect') }}</div>
+                          <div class="min-w-0">
+                            <div class="text-sm font-bold truncate" :class="T.strongText">{{ m.name || t('detail.mirrorDefaultName') }}</div>
+                            <div class="text-[13px] font-mono" :class="T.mutedText">{{ m.type?.toUpperCase() || t('detail.mirrorDirect') }}</div>
                           </div>
                         </div>
+                      </button>
+                    </div>
+
+                    <!-- Ticket Receipt in Idle (e.g., Restock report) -->
+                    <div v-if="latestReportReceipt" class="p-3.5 border text-sm flex items-center justify-between gap-2" :class="T.alertSuccess">
+                      <span class="font-medium truncate">{{ t('detail.reportSuccess', { id: latestReportReceipt.id }) }}</span>
+                      <button @click="goToFeedbackCenter" class="shrink-0 font-bold underline cursor-pointer">{{ t('detail.viewInFeedback') }}</button>
+                    </div>
+
+                    <!-- Minimalist 2-Line Price & Low-Price Subscription (Only visible in Idle when available) -->
+                    <div
+                      v-if="isNumericAppId && (parsedMarket.hasPrice || watchMode !== 'off')"
+                      class="mt-5 pt-4 border-t space-y-3"
+                      :class="T.dividerBorder"
+                    >
+                      <div v-if="parsedMarket.hasPrice" class="flex items-center justify-between gap-3">
+                        <div class="flex flex-wrap items-center gap-2 min-w-0" :title="priceTooltip">
+                          <span class="text-sm" :class="T.mutedText">{{ t('detail.currentPrice') }}</span>
+                          <span class="text-base font-mono font-bold" :class="T.strongText">{{ parsedMarket.currentPriceDisplay }}</span>
+                          <span v-if="parsedMarket.isLowest" class="text-[13px] font-bold px-2 py-0.5 border" :class="T.lowestBadge">
+                            {{ t('detail.hitHistoryLow') }}
+                          </span>
+                          <span v-else-if="parsedMarket.discountPct > 0" class="text-[13px] font-mono font-bold px-2 py-0.5 border" :class="T.badgeSuccess">
+                            -{{ parsedMarket.discountPct }}%
+                          </span>
+                        </div>
+                        <button
+                          @click="openSteamStore"
+                          class="shrink-0 text-sm font-semibold hover:underline cursor-pointer"
+                          :class="T.accentText"
+                        >
+                          {{ t('detail.openSteamStore') }}
+                        </button>
+                      </div>
+
+                      <button
+                        v-if="(parsedMarket.hasPrice && !parsedMarket.isFree) || watchMode !== 'off'"
+                        @click="cyclePriceWatch"
+                        class="w-full py-2 px-3 text-sm font-semibold border flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-[0.99]"
+                        :class="watchBtnClass"
+                      >
+                        <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                          <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                        </svg>
+                        <span>{{ watchBtnLabel }}</span>
                       </button>
                     </div>
                   </div>
                 </div>
               </div>
 
-              <!-- 底部资产规格标签 -->
-              <div 
-                class="pt-5 border-t text-xs font-mono space-y-1.5 shrink-0 transition-colors"
-                :class="currentTheme === 'paper' ? 'border-[rgba(90,78,56,0.10)] text-[#6b6251]' : currentTheme === 'anime' ? 'border-pink-100 text-[#64748b]' : 'border-white/[0.04] text-[#64748b]'"
-              >
-                <div class="flex justify-between">
-                  <span>{{ t('detail.resourceId') }}</span>
-                  <span :class="currentTheme === 'paper' ? 'text-[#353024] font-medium' : currentTheme === 'anime' ? 'text-[#1e192b] font-medium' : 'text-white/60'">{{ resource.id }}</span>
+              <!-- Footer Asset Specs (PC-readable 13px with crisp high contrast) -->
+              <div class="pt-4 border-t text-[13px] font-mono space-y-1.5 shrink-0" :class="T.dividerBorder">
+                <div class="flex justify-between gap-3">
+                  <span :class="T.subtleText">{{ t('detail.resourceId') }}</span>
+                  <span class="truncate" :class="T.mutedText">{{ resource.id }}</span>
                 </div>
-                <div class="flex justify-between">
-                  <span>{{ t('detail.appId') }}</span>
-                  <span :class="currentTheme === 'paper' ? 'text-[#353024] font-medium' : currentTheme === 'anime' ? 'text-[#1e192b] font-medium' : 'text-white/60'">{{ effectiveAppId }}</span>
+                <div class="flex justify-between gap-3">
+                  <span :class="T.subtleText">{{ t('detail.appId') }}</span>
+                  <span :class="T.mutedText">{{ effectiveAppId }}</span>
                 </div>
               </div>
             </div>
@@ -534,11 +473,353 @@ import { useAuthStore } from '../stores/authStore'
 import { useSearchStore } from '../stores/searchStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { useTransmissionStore } from '../stores/transmissionStore'
-import { t } from '../i18n'
+import { useFeedbackStore } from '../stores/feedbackStore'
+import { t, currentLang } from '../i18n'
 import TitanImage from './TitanImage.vue'
 import { useTheme } from '../composables/useTheme'
 
+type ThemeKey = 'paper' | 'anime' | 'minimal' | 'titan'
+
+interface ThemeSpec {
+  backdrop: string
+  shell: string
+  topLine: string
+  closeBtn: string
+  closeBtnHover: string
+  heroBg: string
+  heroImgClass: string
+  heroOverlay: string
+  titleText: string
+  voteBox: string
+  voteUpHover: string
+  voteDownHover: string
+  voteUpDot: string
+  voteDownDot: string
+  voteCount: string
+  dividerBg: string
+  dividerBorder: string
+  bodyBg: string
+  consoleBg: string
+  quotaRow: string
+  lowestBadge: string
+  consoleCard: string
+  sectionHeading: string
+  accentBar: string
+  accentText: string
+  strongText: string
+  bodyText: string
+  mutedText: string
+  subtleText: string
+  warnText: string
+  successText: string
+  dangerText: string
+  extraQuotaText: string
+  quotaDangerBorder: string
+  badgeDanger: string
+  badgeWarn: string
+  badgeSuccess: string
+  alertDanger: string
+  alertWarn: string
+  alertMuted: string
+  alertInfo: string
+  alertSuccess: string
+  dotDanger: string
+  dotWarn: string
+  dotMuted: string
+  cnBadgeActive: string
+  cnBadgeNone: string
+  reviewBadge: string
+  watchIdle: string
+  watchDiscount: string
+  watchLowest: string
+  primaryBtn: string
+  secondaryBtn: string
+  successBtn: string
+  dangerBtn: string
+  stateDeploying: string
+  stateSuccess: string
+  stateError: string
+  progressTrack: string
+  progressFill: string
+  spinnerClass: string
+  mirrorCard: string
+  mirrorIcon: string
+}
+
+const THEME_PRESETS: Record<ThemeKey, ThemeSpec> = {
+  paper: {
+    backdrop: 'bg-[#353024]/30',
+    shell: 'rounded-2xl bg-[#fffdf7] border border-[rgba(90,78,56,0.16)] shadow-[0_24px_60px_-14px_rgba(62,54,38,0.22)] text-[#353024]',
+    topLine: 'bg-gradient-to-r from-transparent via-[#667b48]/45 to-transparent',
+    closeBtn: 'bg-[#fffdf7]/95 border-[rgba(90,78,56,0.18)] text-[#353024]',
+    closeBtnHover: 'hover:bg-[#f6ebd0] hover:text-[#352d1e] hover:border-[#d4b77b]',
+    heroBg: 'bg-[#ece4d2]',
+    heroImgClass: 'opacity-90',
+    heroOverlay: 'bg-gradient-to-t from-[#fffdf7] via-[#fffdf7]/60 to-transparent',
+    titleText: 'text-[#353024]',
+    voteBox: 'bg-[#fffdf7]/95 border-[rgba(90,78,56,0.18)] rounded-xl shadow-sm',
+    voteUpHover: 'hover:bg-[#eef4e8] active:scale-95',
+    voteDownHover: 'hover:bg-[#fbefe9] active:scale-95',
+    voteUpDot: 'bg-[#5c7d4c]',
+    voteDownDot: 'bg-[#ba5243]',
+    voteCount: 'text-[#353024]',
+    dividerBg: 'bg-[rgba(90,78,56,0.16)]',
+    dividerBorder: 'border-[rgba(90,78,56,0.13)]',
+    bodyBg: 'bg-[#fffdf7]',
+    consoleBg: 'bg-[#f6f0e1] border-l border-[rgba(90,78,56,0.13)]',
+    quotaRow: 'pb-3.5 border-b border-[rgba(90,78,56,0.13)]',
+    lowestBadge: 'bg-[#f2dfb4] border-[#d4b77b] text-[#7d5619] rounded',
+    consoleCard: 'bg-[#fffdf7] border-[rgba(90,78,56,0.14)] rounded-xl shadow-sm',
+    sectionHeading: 'text-[#353024]',
+    accentBar: 'bg-[#667b48]',
+    accentText: 'text-[#56693b]',
+    strongText: 'text-[#353024]',
+    bodyText: 'text-[#353024] selection:bg-[#f2dfb4]/75',
+    mutedText: 'text-[#534b3d]',
+    subtleText: 'text-[#6b6251]',
+    warnText: 'text-[#7d5619]',
+    successText: 'text-[#3f5b32]',
+    dangerText: 'text-[#993e32]',
+    extraQuotaText: 'text-[#a87628]',
+    quotaDangerBorder: 'border-[#ba5243]/45',
+    badgeDanger: 'text-[#993e32] bg-[#fbefe9] border-[#e3bcb3] rounded-lg',
+    badgeWarn: 'text-[#9a4d1c] bg-[#fdf2e9] border-[#e6c2a3] rounded-lg',
+    badgeSuccess: 'text-[#3f5b32] bg-[#eef4e8] border-[#c7d8b8] rounded',
+    alertDanger: 'bg-[#fbefe9] border-[#e3bcb3] border-l-[#ba5243] text-[#7c342a] rounded-xl',
+    alertWarn: 'bg-[#fbf3df] border-[#e4cca0] border-l-[#a87628] text-[#6b4814] rounded-xl',
+    alertMuted: 'bg-[#f6f0e1] border-[rgba(90,78,56,0.16)] border-l-[#8c816d] text-[#534b3d] rounded-xl',
+    alertInfo: 'bg-[#f2dfb4] border-[#d4b77b] text-[#352d1e] rounded-xl',
+    alertSuccess: 'bg-[#eef4e8] border-[#c7d8b8] text-[#3f5b32] rounded-xl',
+    dotDanger: 'bg-[#ba5243]',
+    dotWarn: 'bg-[#a87628]',
+    dotMuted: 'bg-[#8c816d]',
+    cnBadgeActive: 'rounded-lg bg-[#f6f0e1] border-[rgba(90,78,56,0.16)] text-[#534b3d]',
+    cnBadgeNone: 'rounded-lg bg-[#f6f0e1] border-[rgba(90,78,56,0.16)] text-[#534b3d]',
+    reviewBadge: 'rounded-lg bg-[#f6f0e1] border-[rgba(90,78,56,0.16)] text-[#534b3d]',
+    watchIdle: 'bg-[#fffdf7] border-[rgba(90,78,56,0.18)] text-[#534b3d] hover:border-[#667b48]/60 hover:text-[#353024] rounded-xl',
+    watchDiscount: 'bg-[#eef4e8] border-[#667b48]/50 text-[#3f5b32] rounded-xl',
+    watchLowest: 'bg-[#f2dfb4] border-[#c79e52] text-[#7d5619] rounded-xl',
+    primaryBtn: 'bg-[#667b48] hover:bg-[#56693b] text-[#fffdf7] shadow-[0_6px_16px_rgba(102,123,72,0.22)] rounded-xl font-semibold disabled:opacity-65 disabled:bg-[#e5decb] disabled:text-[#534b3d]',
+    secondaryBtn: 'bg-[#fffdf7] hover:bg-[#f6ebd0] text-[#353024] border-[rgba(90,78,56,0.18)] rounded-xl font-semibold',
+    successBtn: 'bg-[#5c7d4c] hover:bg-[#4d6a3f] text-[#fffdf7] rounded-xl shadow-sm font-semibold',
+    dangerBtn: 'bg-[#ba5243] hover:bg-[#a34235] text-[#fffdf7] border-[#ba5243] rounded-xl font-semibold',
+    stateDeploying: 'bg-[#eef4e8]/95 border-[#c7d8b8] rounded-xl',
+    stateSuccess: 'bg-[#eef4e8] border-[#c7d8b8] rounded-xl',
+    stateError: 'bg-[#fbefe9] border-[#e3bcb3] rounded-xl',
+    progressTrack: 'bg-[#dbe6d2]',
+    progressFill: 'bg-[#667b48]',
+    spinnerClass: 'border-[#d4b77b]/60 border-t-[#667b48]',
+    mirrorCard: 'bg-[#fffdf7] hover:bg-[#f6ebd0]/85 border-[rgba(90,78,56,0.14)] hover:border-[#d4b77b] rounded-xl',
+    mirrorIcon: 'bg-[#f2dfb4] text-[#352d1e] rounded-lg'
+  },
+  anime: {
+    backdrop: 'bg-[#2b1d2e]/35',
+    shell: 'rounded-[28px] bg-white/95 border-2 border-[#ffc2d9] shadow-[0_24px_64px_rgba(255,133,179,0.24),inset_0_2px_0_rgba(255,255,255,0.95)] text-[#341b2b]',
+    topLine: 'bg-gradient-to-r from-transparent via-[#ff85b3]/75 to-transparent',
+    closeBtn: 'bg-white/95 border-[#ff9ec7] text-[#341b2b]',
+    closeBtnHover: 'hover:bg-[#fff0f6] hover:text-[#d63b7c]',
+    heroBg: 'bg-[#fff0f6]',
+    heroImgClass: 'opacity-90',
+    heroOverlay: 'bg-gradient-to-t from-white via-white/60 to-transparent',
+    titleText: 'text-[#341b2b]',
+    voteBox: 'bg-white/95 border-[#ffc2d9] rounded-full shadow-sm',
+    voteUpHover: 'hover:bg-[#fff0f6] active:scale-95',
+    voteDownHover: 'hover:bg-rose-50 active:scale-95',
+    voteUpDot: 'bg-[#ff85b3] shadow-[0_0_8px_#ff85b3]',
+    voteDownDot: 'bg-rose-400',
+    voteCount: 'text-[#341b2b]',
+    dividerBg: 'bg-[#ffd6e7]',
+    dividerBorder: 'border-[#ffe3ef]',
+    bodyBg: 'bg-white',
+    consoleBg: 'bg-[#fff7fa] border-l border-[#ffd6e7]',
+    quotaRow: 'p-3.5 border rounded-2xl bg-white border-[#ffd6e7] shadow-sm',
+    lowestBadge: 'bg-[#ffe0ed] border-[#ff94c2] text-[#c22566] rounded-full',
+    consoleCard: 'bg-white border-[#ffc2d9] rounded-2xl shadow-sm',
+    sectionHeading: 'text-[#341b2b]',
+    accentBar: 'bg-[#ff85b3]',
+    accentText: 'text-[#d63b7c]',
+    strongText: 'text-[#341b2b]',
+    bodyText: 'text-[#3c324b] selection:bg-pink-100',
+    mutedText: 'text-[#5b3e52]',
+    subtleText: 'text-[#755469]',
+    warnText: 'text-amber-700',
+    successText: 'text-emerald-700',
+    dangerText: 'text-rose-600',
+    extraQuotaText: 'text-amber-600',
+    quotaDangerBorder: 'border-rose-300 bg-rose-50',
+    badgeDanger: 'text-rose-600 bg-rose-50 border-rose-200 rounded-full',
+    badgeWarn: 'text-orange-600 bg-orange-50 border-orange-200 rounded-full',
+    badgeSuccess: 'text-emerald-700 bg-emerald-50 border-emerald-200 rounded-full',
+    alertDanger: 'bg-rose-50 border-rose-200 border-l-rose-400 text-rose-800 rounded-2xl',
+    alertWarn: 'bg-amber-50 border-amber-200 border-l-amber-400 text-amber-900 rounded-2xl',
+    alertMuted: 'bg-[#fdf0f6] border-[#ffc2d9] border-l-[#ff85b3] text-[#5b3e52] rounded-2xl',
+    alertInfo: 'bg-sky-50 border-sky-200 text-sky-900 rounded-2xl',
+    alertSuccess: 'bg-emerald-50 border-emerald-200 text-emerald-800 rounded-2xl',
+    dotDanger: 'bg-rose-500',
+    dotWarn: 'bg-amber-500',
+    dotMuted: 'bg-[#b38ea4]',
+    cnBadgeActive: 'rounded-full bg-[#f8f5ff] border-[#e2d4f0] text-[#3c324b]',
+    cnBadgeNone: 'rounded-full bg-[#f8f5ff] border-[#e2d4f0] text-[#3c324b]',
+    reviewBadge: 'rounded-full bg-[#f8f5ff] border-[#e2d4f0] text-[#3c324b]',
+    watchIdle: 'bg-white border-[#ffd6e7] text-[#5b3e52] hover:border-[#ff85b3] hover:text-[#d63b7c] rounded-full',
+    watchDiscount: 'bg-[#fff0f6] border-[#ff85b3] text-[#d63b7c] rounded-full',
+    watchLowest: 'bg-gradient-to-r from-[#ff7eb3] to-[#ff94c2] border-[#ff7eb3] text-white rounded-full',
+    primaryBtn: 'rounded-full bg-gradient-to-r from-[#ff7eb3] via-[#ff94c2] to-[#ffb1d2] text-white font-bold border border-white/90 shadow-[0_8px_22px_rgba(255,126,179,0.34),inset_0_1.5px_1px_rgba(255,255,255,0.72)] hover:brightness-105 disabled:opacity-60 disabled:from-slate-200 disabled:to-slate-300 disabled:text-[#475569]',
+    secondaryBtn: 'rounded-full bg-white hover:bg-[#fff0f6] text-[#341b2b] border-[#ffc2d9] font-bold',
+    successBtn: 'rounded-full bg-gradient-to-r from-emerald-400 to-teal-400 text-white shadow-md hover:brightness-105',
+    dangerBtn: 'rounded-full bg-rose-500 text-white hover:bg-rose-600 border-rose-500',
+    stateDeploying: 'bg-[#fff0f6] border-[#ffc2d9] rounded-2xl',
+    stateSuccess: 'bg-emerald-50 border-emerald-200 rounded-2xl',
+    stateError: 'bg-rose-50 border-rose-200 rounded-2xl',
+    progressTrack: 'bg-pink-100',
+    progressFill: 'bg-gradient-to-r from-[#ff7eb3] to-[#ffb1d2]',
+    spinnerClass: 'border-pink-200 border-t-[#ff85b3]',
+    mirrorCard: 'rounded-2xl bg-white hover:bg-[#fff0f6] border-[#ffd6e7] hover:border-[#ffa6ca]',
+    mirrorIcon: 'rounded-xl bg-[#fff0f6] text-[#d63b7c]'
+  },
+  minimal: {
+    backdrop: 'bg-[#04060b]/82',
+    shell: 'rounded-3xl bg-[#090e1a]/94 backdrop-blur-3xl border border-white/20 shadow-[0_28px_72px_rgba(0,0,0,0.78),inset_0_1px_0.5px_rgba(255,255,255,0.32)] text-[#f1f5f9]',
+    topLine: 'bg-gradient-to-r from-transparent via-[#bae6fd]/70 to-transparent',
+    closeBtn: 'bg-[#090e1a]/75 border-white/20 text-[#e2e8f0]',
+    closeBtnHover: 'hover:bg-white/15 hover:text-white',
+    heroBg: 'bg-[#070b14]',
+    heroImgClass: 'opacity-85',
+    heroOverlay: 'bg-gradient-to-t from-[#090e1a] via-[#090e1a]/55 to-transparent',
+    titleText: 'text-white drop-shadow-md',
+    voteBox: 'bg-[#090e1a]/70 backdrop-blur-md border-white/20 rounded-xl',
+    voteUpHover: 'hover:bg-white/12 active:scale-95',
+    voteDownHover: 'hover:bg-rose-500/20 active:scale-95',
+    voteUpDot: 'bg-[#bae6fd]',
+    voteDownDot: 'bg-rose-400',
+    voteCount: 'text-white',
+    dividerBg: 'bg-white/15',
+    dividerBorder: 'border-white/12',
+    bodyBg: 'bg-transparent',
+    consoleBg: 'bg-white/[0.025] border-l border-white/12',
+    quotaRow: 'pb-3.5 border-b border-white/12',
+    lowestBadge: 'bg-[#bae6fd]/20 border-[#bae6fd]/50 text-[#e0f2fe] rounded-md',
+    consoleCard: 'bg-white/[0.05] border-white/14 rounded-2xl',
+    sectionHeading: 'text-white',
+    accentBar: 'bg-[#bae6fd]',
+    accentText: 'text-[#bae6fd]',
+    strongText: 'text-white',
+    bodyText: 'text-[#f1f5f9] selection:bg-[#bae6fd]/25',
+    mutedText: 'text-[#d2deee]',
+    subtleText: 'text-[#b8c7dc]',
+    warnText: 'text-amber-300',
+    successText: 'text-emerald-300',
+    dangerText: 'text-rose-300',
+    extraQuotaText: 'text-amber-300',
+    quotaDangerBorder: 'border-rose-400/50',
+    badgeDanger: 'text-rose-200 bg-rose-500/20 border-rose-400/40 rounded-lg',
+    badgeWarn: 'text-amber-200 bg-amber-500/20 border-amber-400/40 rounded-lg',
+    badgeSuccess: 'text-emerald-200 bg-emerald-500/20 border-emerald-400/40 rounded-md',
+    alertDanger: 'bg-rose-500/12 border-rose-400/35 border-l-rose-400 text-[#ffe4e6] rounded-2xl',
+    alertWarn: 'bg-amber-500/12 border-amber-400/35 border-l-amber-300 text-[#fef3c7] rounded-2xl',
+    alertMuted: 'bg-white/[0.06] border-white/16 border-l-[#bae6fd] text-[#e2e8f0] rounded-2xl',
+    alertInfo: 'bg-[#bae6fd]/12 border-[#bae6fd]/30 text-[#e0f2fe] rounded-2xl',
+    alertSuccess: 'bg-emerald-500/14 border-emerald-400/35 text-[#d1fae5] rounded-2xl',
+    dotDanger: 'bg-rose-400',
+    dotWarn: 'bg-amber-300',
+    dotMuted: 'bg-[#bae6fd]',
+    cnBadgeActive: 'rounded-lg bg-white/[0.06] border-white/15 text-[#d2deee]',
+    cnBadgeNone: 'rounded-lg bg-white/[0.06] border-white/15 text-[#d2deee]',
+    reviewBadge: 'rounded-lg bg-white/[0.06] border-white/15 text-[#d2deee]',
+    watchIdle: 'bg-white/[0.06] border-white/18 text-[#f1f5f9] hover:border-[#bae6fd]/55 hover:text-white rounded-xl',
+    watchDiscount: 'bg-[#bae6fd]/18 border-[#bae6fd]/55 text-[#e0f2fe] rounded-xl',
+    watchLowest: 'bg-white text-[#050811] border-white rounded-xl',
+    primaryBtn: 'rounded-full bg-gradient-to-r from-white to-[#c8e6ff] text-[#050811] font-bold border border-white/80 shadow-[0_8px_24px_rgba(186,230,253,0.22)] hover:brightness-105 disabled:opacity-45 disabled:bg-white/15 disabled:from-white/15 disabled:to-white/15 disabled:text-[#d2deee] disabled:border-white/15',
+    secondaryBtn: 'rounded-full bg-white/[0.08] hover:bg-white/15 text-white border-white/18 font-semibold',
+    successBtn: 'rounded-full bg-gradient-to-r from-white to-[#c8e6ff] text-[#050811] font-bold hover:brightness-105',
+    dangerBtn: 'rounded-full bg-rose-500/25 hover:bg-rose-500/35 text-rose-100 border-rose-400/45 font-semibold',
+    stateDeploying: 'bg-white/[0.05] border-[#bae6fd]/35 rounded-2xl',
+    stateSuccess: 'bg-emerald-500/[0.10] border-emerald-400/35 rounded-2xl',
+    stateError: 'bg-rose-500/[0.10] border-rose-400/35 rounded-2xl',
+    progressTrack: 'bg-white/15',
+    progressFill: 'bg-gradient-to-r from-[#bae6fd] to-white',
+    spinnerClass: 'border-white/25 border-t-[#bae6fd]',
+    mirrorCard: 'rounded-2xl bg-white/[0.05] hover:bg-white/[0.09] border-white/15 hover:border-[#bae6fd]/50',
+    mirrorIcon: 'rounded-xl bg-white/[0.10] text-[#e0f2fe]'
+  },
+  titan: {
+    backdrop: 'bg-black/80',
+    shell: 'rounded-xl bg-[#0a0b10]/96 backdrop-blur-xl border border-white/12 shadow-[0_18px_54px_rgba(0,0,0,0.85)] text-white',
+    topLine: 'bg-gradient-to-r from-transparent via-[#00f3ff]/50 to-transparent',
+    closeBtn: 'bg-black/65 border-white/15 text-[#e2e8f0]',
+    closeBtnHover: 'hover:bg-white/12 hover:text-white',
+    heroBg: 'bg-[#05060a]',
+    heroImgClass: 'opacity-85',
+    heroOverlay: 'bg-gradient-to-t from-[#0a0b10] via-[#0a0b10]/50 to-transparent',
+    titleText: 'text-white drop-shadow-md',
+    voteBox: 'bg-[#0a0b10]/80 backdrop-blur-md border-white/15 rounded-md',
+    voteUpHover: 'hover:bg-[#00f3ff]/15 active:scale-95',
+    voteDownHover: 'hover:bg-rose-500/15 active:scale-95',
+    voteUpDot: 'bg-[#00f3ff] shadow-[0_0_8px_#00f3ff]',
+    voteDownDot: 'bg-rose-400',
+    voteCount: 'text-white',
+    dividerBg: 'bg-white/15',
+    dividerBorder: 'border-white/10',
+    bodyBg: 'bg-[#0a0b10]',
+    consoleBg: 'bg-[#0d0f17] border-l border-white/10',
+    quotaRow: 'pb-3.5 border-b border-white/10',
+    lowestBadge: 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200 rounded',
+    consoleCard: 'bg-white/[0.04] border-white/12 rounded-lg',
+    sectionHeading: 'text-white',
+    accentBar: 'bg-[#00f3ff]',
+    accentText: 'text-[#00f3ff]',
+    strongText: 'text-white',
+    bodyText: 'text-[#edf2f7] selection:bg-[#00f3ff]/25',
+    mutedText: 'text-[#cbd5e1]',
+    subtleText: 'text-[#b4c2d4]',
+    warnText: 'text-amber-300',
+    successText: 'text-emerald-300',
+    dangerText: 'text-rose-300',
+    extraQuotaText: 'text-amber-300',
+    quotaDangerBorder: 'border-rose-500/45',
+    badgeDanger: 'text-rose-300 bg-rose-500/15 border-rose-500/35 rounded',
+    badgeWarn: 'text-amber-200 bg-amber-500/15 border-amber-400/35 rounded',
+    badgeSuccess: 'text-emerald-200 bg-emerald-500/15 border-emerald-400/35 rounded',
+    alertDanger: 'bg-rose-500/12 border-rose-500/30 border-l-rose-400 text-[#ffe4e6] rounded-lg',
+    alertWarn: 'bg-amber-500/12 border-amber-500/30 border-l-amber-400 text-[#fef3c7] rounded-lg',
+    alertMuted: 'bg-white/[0.05] border-white/14 border-l-[#00f3ff] text-[#e2e8f0] rounded-lg',
+    alertInfo: 'bg-[#00f3ff]/12 border-[#00f3ff]/30 text-[#cffafe] rounded-lg',
+    alertSuccess: 'bg-emerald-500/12 border-emerald-500/35 text-[#d1fae5] rounded-lg',
+    dotDanger: 'bg-rose-400',
+    dotWarn: 'bg-amber-400',
+    dotMuted: 'bg-[#00f3ff]',
+    cnBadgeActive: 'rounded bg-white/[0.05] border-white/12 text-[#cbd5e1]',
+    cnBadgeNone: 'rounded bg-white/[0.05] border-white/12 text-[#cbd5e1]',
+    reviewBadge: 'rounded bg-white/[0.05] border-white/12 text-[#cbd5e1]',
+    watchIdle: 'bg-white/[0.05] border-white/14 text-[#edf2f7] hover:border-[#00f3ff]/50 hover:text-white rounded-lg',
+    watchDiscount: 'bg-[#00f3ff]/14 border-[#00f3ff]/45 text-[#00f3ff] rounded-lg',
+    watchLowest: 'bg-emerald-500/16 border-emerald-400/45 text-emerald-200 rounded-lg',
+    primaryBtn: 'rounded-lg bg-[#00f3ff] hover:bg-[#33f6ff] text-[#05070a] font-black shadow-[0_0_24px_rgba(0,243,255,0.2)] hover:shadow-[0_0_32px_rgba(0,243,255,0.35)] disabled:bg-zinc-800 disabled:text-[#cbd5e1] disabled:border disabled:border-zinc-600',
+    secondaryBtn: 'rounded-lg bg-white/10 hover:bg-white/20 text-white border-white/15 font-bold',
+    successBtn: 'rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black font-bold shadow-[0_0_16px_rgba(16,185,129,0.25)]',
+    dangerBtn: 'rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-100 border-rose-500/45 font-bold',
+    stateDeploying: 'bg-[#00f3ff]/[0.04] border-[#00f3ff]/35 rounded-lg',
+    stateSuccess: 'bg-emerald-500/[0.06] border-emerald-500/35 rounded-lg',
+    stateError: 'bg-rose-500/[0.06] border-rose-500/35 rounded-lg',
+    progressTrack: 'bg-white/12',
+    progressFill: 'bg-[#00f3ff] shadow-[0_0_10px_#00f3ff]',
+    spinnerClass: 'border-zinc-700 border-t-[#00f3ff]',
+    mirrorCard: 'rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border-white/10 hover:border-[#00f3ff]/45',
+    mirrorIcon: 'rounded bg-black/50 text-[#00f3ff]'
+  }
+}
+
 const { currentTheme } = useTheme()
+const T = computed<ThemeSpec>(() => {
+  const key = currentTheme.value as ThemeKey
+  return THEME_PRESETS[key] || THEME_PRESETS.titan
+})
+
+const authStore = useAuthStore()
+const searchStore = useSearchStore()
+const libraryStore = useLibraryStore()
+const transmissionStore = useTransmissionStore()
+const feedbackStore = useFeedbackStore()
 
 const isVipUser = computed(() => !!authStore.isVip && (authStore.user?.vipLevel ?? 0) > 0)
 
@@ -586,11 +867,6 @@ const handleBackdropClick = () => {
 
 let unsubProtocolLog: (() => void) | null = null
 
-const authStore = useAuthStore()
-const searchStore = useSearchStore()
-const libraryStore = useLibraryStore()
-const transmissionStore = useTransmissionStore()
-
 const safeGameId = computed(() => props.gameId || '')
 const effectiveAppId = computed(() => {
   const candidates = [
@@ -607,6 +883,7 @@ const effectiveAppId = computed(() => {
   const mFallback = cleanFallback.match(/(\d+)/)
   return mFallback ? mFallback[1] : cleanFallback
 })
+const isNumericAppId = computed(() => /^\d+$/.test(effectiveAppId.value))
 const isProtocol = computed(() => props.type === 'titan_protocol')
 const radarStatus = computed(() => searchStore.checkRadarStatus(effectiveAppId.value))
 
@@ -643,8 +920,24 @@ const checkVotedStatus = () => {
   hasVoted.value = !!localStorage.getItem(`tc_voted_${effectiveAppId.value}`)
 }
 
+// TCDB 行情与元数据
+const regionCountry = computed(() => (currentLang.value === 'zh-TW' ? 'TW' : currentLang.value === 'en-US' ? 'US' : 'CN'))
 const tcdbCnSupport = ref<number | null>(typeof props.cnSupport === 'number' ? props.cnSupport : null)
 const tcdbReviewPct = ref<number | null>(typeof props.reviewPct === 'number' ? props.reviewPct : null)
+const tcdbAiContent = ref(false)
+const tcdbMarketRaw = ref<{
+  priceCur: string
+  priceOrig: string
+  priceLow: string
+  discountPct: number | null
+  isLowest: boolean | null
+}>({
+  priceCur: '',
+  priceOrig: '',
+  priceLow: '',
+  discountPct: null,
+  isLowest: null
+})
 
 const cnSupportLabel = computed(() => {
   if (tcdbCnSupport.value === null) return ''
@@ -654,17 +947,194 @@ const cnSupportLabel = computed(() => {
   return t('detail.langCnNone')
 })
 
+function extractPriceNumber(text: string): number | null {
+  const m = text.match(/([0-9]+(?:\.[0-9]+)?)/)
+  if (!m) return null
+  const val = Number(m[1])
+  return Number.isFinite(val) ? val : null
+}
+
+const parsedMarket = computed(() => {
+  const rawCur = (tcdbMarketRaw.value.priceCur || '').trim()
+  const rawLow = (tcdbMarketRaw.value.priceLow || '').trim()
+
+  let hasPrice = false
+  let isFree = false
+  let currentPriceDisplay = '—'
+  let discountPct = typeof tcdbMarketRaw.value.discountPct === 'number' ? tcdbMarketRaw.value.discountPct : 0
+  let originalPrice = tcdbMarketRaw.value.priceOrig.trim()
+
+  if (rawCur && !rawCur.includes('暂无')) {
+    if (rawCur === 'FREE' || rawCur.includes('免费') || /free/i.test(rawCur)) {
+      hasPrice = true
+      isFree = true
+      currentPriceDisplay = t('detail.freeToPlay')
+      discountPct = 0
+    } else {
+      hasPrice = true
+      const discMatch = rawCur.match(/-(\d+)%/)
+      if (!discountPct && discMatch) discountPct = Number(discMatch[1])
+      const origMatch = rawCur.match(/-\d+%\s*·\s*(?:原价\s*)?([^\s)]+)/) || rawCur.match(/原价\s*([^\s)]+)/)
+      if (!originalPrice && origMatch) originalPrice = origMatch[1]
+      const priceHead = rawCur.split('(')[0].trim()
+      currentPriceDisplay = priceHead || rawCur
+    }
+  }
+
+  let hasLow = false
+  let lowPriceDisplay = '—'
+  let lowMeta = ''
+  if (rawLow && !rawLow.includes('暂无')) {
+    hasLow = true
+    const parenIdx = rawLow.indexOf('(')
+    if (parenIdx > -1) {
+      lowPriceDisplay = rawLow.slice(0, parenIdx).trim() || rawLow
+      lowMeta = rawLow.slice(parenIdx + 1).replace(/\)\s*$/, '').trim()
+    } else {
+      lowPriceDisplay = rawLow
+    }
+  }
+
+  const curNum = extractPriceNumber(currentPriceDisplay)
+  const lowNum = extractPriceNumber(lowPriceDisplay)
+  const isLowest = typeof tcdbMarketRaw.value.isLowest === 'boolean'
+    ? tcdbMarketRaw.value.isLowest
+    : (hasPrice && !isFree && curNum !== null && lowNum !== null && curNum <= lowNum && discountPct > 0)
+
+  return {
+    rawPriceCur: rawCur,
+    rawPriceLow: rawLow,
+    hasPrice,
+    isFree,
+    currentPriceDisplay,
+    discountPct,
+    originalPrice,
+    hasLow,
+    lowPriceDisplay,
+    lowMeta,
+    isLowest
+  }
+})
+
+const priceTooltip = computed(() => {
+  const parts: string[] = []
+  if (parsedMarket.value.originalPrice) {
+    parts.push(`${t('detail.originalPrice')} ${parsedMarket.value.originalPrice}`)
+  }
+  if (parsedMarket.value.hasLow) {
+    const lowDetail = parsedMarket.value.lowMeta
+      ? `${parsedMarket.value.lowPriceDisplay} (${parsedMarket.value.lowMeta})`
+      : parsedMarket.value.lowPriceDisplay
+    parts.push(`${t('detail.historyLow')}：${lowDetail}`)
+  }
+  return parts.join(' · ')
+})
+
+// Price Watch subscription
+const watchMode = computed<'off' | 'discount' | 'lowest'>(() => {
+  if (!effectiveAppId.value) return 'off'
+  return feedbackStore.getPriceWatch(effectiveAppId.value)?.mode || 'off'
+})
+
+const watchBtnLabel = computed(() => {
+  if (watchMode.value === 'discount') return t('detail.watchDiscount')
+  if (watchMode.value === 'lowest') return t('detail.watchLowest')
+  return t('detail.watchOff')
+})
+
+const watchBtnClass = computed(() => {
+  if (watchMode.value === 'lowest') return T.value.watchLowest
+  if (watchMode.value === 'discount') return T.value.watchDiscount
+  return T.value.watchIdle
+})
+
+async function cyclePriceWatch() {
+  if (!isNumericAppId.value) return
+  if (!authStore.isLoggedIn) {
+    showToast(t('detail.watchLoginRequired'), 'info')
+    return
+  }
+  const nextMode: 'discount' | 'lowest' | null =
+    watchMode.value === 'off' ? 'discount' : watchMode.value === 'discount' ? 'lowest' : null
+  const syncRes = await feedbackStore.setPriceWatch(
+    { appId: effectiveAppId.value, title: props.title || `App ${effectiveAppId.value}`, cover: props.cover || '' },
+    nextMode
+  )
+  if (!syncRes.success) {
+    if (syncRes.code === 'LIMIT_REACHED') {
+      showToast(
+        syncRes.isVip
+          ? t('detail.watchLimitReachedVip', { limit: syncRes.limit || 200 })
+          : t('detail.watchLimitReached', { limit: syncRes.limit || 10 }),
+        'error'
+      )
+    } else if (syncRes.code === 'UNAUTHORIZED') {
+      showToast(t('detail.watchLoginRequired'), 'info')
+    } else {
+      showToast(t('detail.watchSyncFailed'), 'error')
+    }
+    return
+  }
+  if (nextMode === 'discount') {
+    showToast(t('detail.watchDiscountToast'), 'success')
+  } else if (nextMode === 'lowest') {
+    showToast(t('detail.watchLowestToast'), 'info')
+  } else {
+    showToast(t('detail.watchOffToast'), 'info')
+  }
+  if (nextMode && parsedMarket.value.hasPrice && !parsedMarket.value.isFree) {
+    await feedbackStore.evaluatePriceAlert({
+      appId: effectiveAppId.value,
+      title: props.title || `App ${effectiveAppId.value}`,
+      priceCur: parsedMarket.value.rawPriceCur,
+      priceLow: parsedMarket.value.rawPriceLow,
+      discountPct: parsedMarket.value.discountPct,
+      isLowest: parsedMarket.value.isLowest
+    })
+  }
+}
+
+async function openSteamStore() {
+  if (!isNumericAppId.value) return
+  try {
+    await window.electron.invoke('sys:open-external', `https://store.steampowered.com/app/${effectiveAppId.value}/`)
+  } catch {}
+}
+
 const loadTcdbMetaFromServer = async () => {
   tcdbCnSupport.value = typeof props.cnSupport === 'number' ? props.cnSupport : null
   tcdbReviewPct.value = typeof props.reviewPct === 'number' ? props.reviewPct : null
-  if (tcdbCnSupport.value !== null && tcdbReviewPct.value !== null) return
-  if (!effectiveAppId.value || !/^\d+$/.test(effectiveAppId.value)) return
+  tcdbAiContent.value = false
+  tcdbMarketRaw.value = { priceCur: '', priceOrig: '', priceLow: '', discountPct: null, isLowest: null }
+  const targetAppId = effectiveAppId.value
+  const targetCountry = regionCountry.value
+  if (!targetAppId || !/^\d+$/.test(targetAppId)) return
   try {
     if (window.electron?.invoke) {
-      const res = await window.electron.invoke('sys:get-tcdb-meta', effectiveAppId.value)
+      const res = await window.electron.invoke('sys:get-tcdb-meta', targetAppId, targetCountry)
+      if (effectiveAppId.value !== targetAppId || regionCountry.value !== targetCountry) return
       if (res?.success && res.meta) {
-        tcdbCnSupport.value = typeof res.meta.cn_support === 'number' ? res.meta.cn_support : null
-        tcdbReviewPct.value = typeof res.meta.review_pct === 'number' ? res.meta.review_pct : null
+        const m = res.meta as Record<string, any>
+        if (typeof m.cn_support === 'number') tcdbCnSupport.value = m.cn_support
+        if (typeof m.review_pct === 'number') tcdbReviewPct.value = m.review_pct
+        tcdbAiContent.value = Number(m.ai_content || 0) === 1
+        tcdbMarketRaw.value = {
+          priceCur: typeof m.price_cur === 'string' ? m.price_cur : '',
+          priceOrig: typeof m.price_orig === 'string' ? m.price_orig : '',
+          priceLow: typeof m.price_low === 'string' ? m.price_low : '',
+          discountPct: typeof m.discount_pct === 'number' ? m.discount_pct : null,
+          isLowest: typeof m.is_lowest === 'boolean' ? m.is_lowest : null
+        }
+        if (parsedMarket.value.hasPrice && !parsedMarket.value.isFree) {
+          await feedbackStore.evaluatePriceAlert({
+            appId: targetAppId,
+            title: props.title || `App ${targetAppId}`,
+            priceCur: parsedMarket.value.rawPriceCur,
+            priceLow: parsedMarket.value.rawPriceLow,
+            discountPct: parsedMarket.value.discountPct,
+            isLowest: parsedMarket.value.isLowest
+          })
+        }
       }
     }
   } catch {}
@@ -706,14 +1176,28 @@ const castVote = async (type: 'up' | 'down') => {
   } catch {}
 }
 
+// 库存与错误上下文判定
+const stockMissFromProp = computed(() => props.stock === 'miss' || props.stock === 'dead')
+const stockRestockingFromProp = computed(() => props.stock === 'restocking')
+const deployStockKind = ref<'miss' | 'restocking' | null>(null)
+const effectiveStockIssue = computed<'miss' | 'restocking' | null>(() => {
+  if (deployStockKind.value) return deployStockKind.value
+  if (stockRestockingFromProp.value) return 'restocking'
+  if (stockMissFromProp.value) return 'miss'
+  return null
+})
+const isStockOutIdle = computed(() => stockMissFromProp.value || stockRestockingFromProp.value)
+const restockButtonLabel = computed(() =>
+  effectiveStockIssue.value === 'restocking' ? t('detail.restockReportRestockingBtn') : t('detail.restockReportBtn')
+)
+
 // 部署按钮文案与自愈型置灰逻辑
 const isDeployBtnDisabled = computed(() => {
   if (!authStore.isLoggedIn) return true
   if (deployState.value === 'deploying') return true
   if (isFetching.value && !isProtocol.value) return true
   if (!!quotaError.value && (safeRemaining.value + safeExtraRemaining.value) < quotaCost.value) return true
-  if (props.stock === 'dead' || props.stock === 'miss') return true
-  if (props.stock === 'restocking') return true
+  if (props.stock === 'dead' || props.stock === 'miss' || props.stock === 'restocking') return true
   return false
 })
 
@@ -738,6 +1222,89 @@ const lastErrorLog = ref('')
 const rawLogsHistory = ref<Array<{ ts: string; msg: string; type: string }>>([])
 const needRestartSteam = ref(false)
 
+// 工单上报状态与防重复提交
+const isSubmittingReport = ref(false)
+const submittedReportMap = ref<Record<string, { id: number; kind: 'restock' | 'bug' }>>({})
+const latestReportReceipt = computed(() => {
+  const bugKey = `${effectiveAppId.value}:bug`
+  const restockKey = `${effectiveAppId.value}:restock`
+  if (deployState.value === 'error' && submittedReportMap.value[bugKey]) return submittedReportMap.value[bugKey]
+  return submittedReportMap.value[restockKey] || submittedReportMap.value[bugKey] || null
+})
+
+function trimUtf8Bytes(input: string, maxBytes: number): string {
+  const encoder = new TextEncoder()
+  if (encoder.encode(input).length <= maxBytes) return input
+  let out = ''
+  for (const ch of input) {
+    if (encoder.encode(out + ch).length > maxBytes) break
+    out += ch
+  }
+  return out
+}
+
+async function submitFeedbackReport(kind: 'restock' | 'bug') {
+  if (!authStore.isLoggedIn) {
+    showLoginToast()
+    return
+  }
+  if (isSubmittingReport.value) return
+  const key = `${effectiveAppId.value}:${kind}`
+  if (submittedReportMap.value[key]) {
+    showToast(t('detail.reportDuplicate'), 'warning')
+    return
+  }
+
+  isSubmittingReport.value = true
+  try {
+    const title = resource.value.basic?.title || t('detail.unknownResource')
+    const rawContact = String(authStore.user?.username || authStore.user?.email || `UID:${authStore.user?.id || 0}`).slice(0, 120)
+    const contact = rawContact.toUpperCase() === 'HAJIMI' ? 'USER' : rawContact
+    const lines = kind === 'restock'
+      ? [
+          `[详情页一键${effectiveStockIssue.value === 'restocking' ? '催补库存' : '缺货'}上报]`,
+          `游戏名称: ${title}`,
+          `AppID: ${effectiveAppId.value || 'N/A'}`,
+          `资源ID: ${resource.value.id || 'N/A'}`,
+          `当前库存标记: ${props.stock || effectiveStockIssue.value || 'unknown'}`,
+          lastErrorCode.value ? `返回码: ${lastErrorCode.value}` : '',
+          lastErrorLog.value ? `提示: ${lastErrorLog.value}` : ''
+        ]
+      : [
+          `[详情页一键问题上报]`,
+          `游戏名称: ${title}`,
+          `AppID: ${effectiveAppId.value || 'N/A'}`,
+          `资源ID: ${resource.value.id || 'N/A'}`,
+          `错误码: ${lastErrorCode.value || 'N/A'}`,
+          `错误详情: ${lastErrorLog.value || 'N/A'}`,
+          ...rawLogsHistory.value.slice(-5).map(l => `[${l.ts}] ${l.msg}`)
+        ]
+    const safeContent = trimUtf8Bytes(lines.filter(Boolean).join('\n'), 1700)
+    const newId = await feedbackStore.submitRoot({
+      type: 'bug',
+      contact,
+      content: safeContent,
+      uid: authStore.user?.id || 0,
+      parent_id: 0
+    })
+    submittedReportMap.value = {
+      ...submittedReportMap.value,
+      [key]: { id: newId, kind }
+    }
+    showToast(t('detail.reportSuccess', { id: newId }), 'success')
+  } catch (e: any) {
+    showToast(e?.message || t('app.unknownError'), 'error')
+  } finally {
+    isSubmittingReport.value = false
+  }
+}
+
+function goToFeedbackCenter() {
+  if (deployState.value === 'deploying') return
+  emit('close')
+  window.dispatchEvent(new CustomEvent('titan-navigate', { detail: { view: 'uplink' } }))
+}
+
 const copyGuide = ref<{ title: string; intro: string; steps: string[] } | null>(null)
 const displayGuideTitle = computed(() => t('detail.guideTitle'))
 const displayGuideSteps = computed(() => {
@@ -759,10 +1326,7 @@ const safeLimit = computed(() => authStore.dailyQuota?.limit ?? 0)
 const safeExtraRemaining = computed(() => Math.max(0, authStore.dailyQuota?.extraRemaining ?? 0))
 const quotaLoaded = computed(() => !!authStore.dailyQuota?.limit)
 const quotaColorClass = computed(() => {
-  if (currentTheme.value === 'paper') {
-    return safeRemaining.value <= 0 ? 'text-[#ba5243]' : 'text-[#5c7d4c]'
-  }
-  return safeRemaining.value <= 0 ? 'text-rose-500' : 'text-emerald-400'
+  return safeRemaining.value <= 0 ? T.value.dangerText : T.value.successText
 })
 
 const displayMirrors = computed(() => {
@@ -783,6 +1347,7 @@ const resetDeploymentState = () => {
   currentStatusText.value = ''
   lastErrorCode.value = ''
   lastErrorLog.value = ''
+  deployStockKind.value = null
   rawLogsHistory.value = []
   needRestartSteam.value = false
   quotaError.value = ''
@@ -885,6 +1450,7 @@ async function handleDeploy() {
   currentStatusText.value = t('detail.syncingRepo')
   lastErrorCode.value = ''
   lastErrorLog.value = ''
+  deployStockKind.value = null
   quotaError.value = ''
   rawLogsHistory.value = []
 
@@ -959,8 +1525,10 @@ async function handleDeploy() {
       if (DIRECT_DEPLOY_CODES.has(errCodeHead)) {
         lastErrorLog.value = t('detail.logDeployErr', { err })
       } else if (errUpper.includes('RESOURCE_NOT_FOUND') || errUpper.includes('404')) {
+        deployStockKind.value = 'miss'
         lastErrorLog.value = t('detail.logNoStock')
       } else if (errUpper.includes('RESTOCKING') || errUpper.includes('503')) {
+        deployStockKind.value = 'restocking'
         lastErrorLog.value = t('detail.logRestocking')
       } else if (errUpper.includes('EBUSY') || errUpper.includes('BUSY') || errUpper.includes('LOCKED')) {
         lastErrorLog.value = t('detail.logFileLocked')
@@ -1148,6 +1716,12 @@ watch(effectiveAppId, () => {
   loadTcdbMetaFromServer()
 })
 
+watch(regionCountry, () => {
+  if (isOpen.value) {
+    loadTcdbMetaFromServer()
+  }
+})
+
 onUnmounted(() => {
   window.removeEventListener('keydown', handleEscKey)
   unsubProtocolLog?.()
@@ -1170,8 +1744,15 @@ onUnmounted(() => {
   100% { opacity: 1; transform: translateY(0); }
 }
 
-.custom-scrollbar::-webkit-scrollbar { width: 4px; }
+.custom-scrollbar::-webkit-scrollbar { width: 6px; }
 .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
-.custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.1); border-radius: 2px; }
-.custom-scrollbar::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.2); }
+.custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(186, 230, 253, 0.28); border-radius: 999px; }
+.custom-scrollbar::-webkit-scrollbar-thumb:hover { background: rgba(186, 230, 253, 0.5); }
+
+:global([data-theme='paper']) .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(90, 78, 56, 0.24); }
+:global([data-theme='paper']) .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: rgba(102, 123, 72, 0.55); }
+:global([data-theme='anime']) .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255, 126, 179, 0.32); }
+:global([data-theme='anime']) .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: rgba(255, 126, 179, 0.6); }
+:global([data-theme='minimal']) .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(200, 230, 255, 0.28); }
+:global([data-theme='minimal']) .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: rgba(200, 230, 255, 0.52); }
 </style>

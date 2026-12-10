@@ -1,6 +1,8 @@
 // 文件名: src/stores/authStore.ts
 import { ref, computed } from 'vue'
 import { defineStore } from 'pinia'
+import { t } from '../i18n'
+import { tcToast } from '../utils/tcToast'
 
 let _titanUnsubscribers: (() => void)[] = []
 
@@ -72,7 +74,13 @@ export const useAuthStore = defineStore('auth', () => {
         isProcessing.value = false
     }
 
-    _titanUnsubscribers.push(window.electron.on('auth:session-invalid', resetState))
+    _titanUnsubscribers.push(window.electron.on('auth:session-invalid', (d: any) => {
+      const wasLoggedIn = !!user.value
+      resetState()
+      if (wasLoggedIn && d?.message === 'ERR_SESSION_REVOKED') {
+        tcToast(t('devices.sessionRevokedTitle'), t('devices.sessionRevokedDesc'), 'warning')
+      }
+    }))
     _titanUnsubscribers.push(window.electron.on('auth:ready-guest', () => { isProcessing.value = false }))
     _titanUnsubscribers.push(window.electron.on('auth:logout-success', resetState))
 

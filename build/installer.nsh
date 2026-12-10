@@ -126,7 +126,7 @@ Var tcDirAutoCorrected
     Pop $R7
 !macroend
 
-; 真正卸载时若 Steam 仍在运行（纯净/注入态会占用 $INSTDIR\ost\OpenSteamTool.dll 及日志句柄），弹窗提示用户手动关闭
+; 真正卸载时若 Steam 仍在运行（纯净/注入态会占用 $INSTDIR\ost\tc_runtime_x64.dll 及日志句柄），弹窗提示用户手动关闭
 !macro TC_PROMPT_CLOSE_STEAM
     Push $R9
     ${Do}

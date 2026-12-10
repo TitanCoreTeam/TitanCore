@@ -15,6 +15,8 @@ export class HeartbeatService {
 
   // token 过期时的自救回调：由外部注入，防止循环依赖
   static onTokenRefresh: (() => Promise<string | null>) | null = null
+  // 会话被远端踢下线或吊销时的失效回调
+  static onSessionRevoked: (() => void) | null = null
 
   // 断线通知只触发一次，恢复前不重复向前端弹出警报
   private static failNotified = false
@@ -168,15 +170,21 @@ export class HeartbeatService {
       this.consecutiveErrors++
       console.warn('[Heartbeat] Failed:', e.message)
 
-      // 401 凭证失效：自救刷新 Token
-      if (e?.response?.status === 401 && this.onTokenRefresh) {
-        const newToken = await this.onTokenRefresh().catch(() => null)
-        if (newToken) {
-          this.token = newToken
-          this.consecutiveErrors = 0
-          this.timer = setTimeout(() => this.tick(), 2000)
-          return
+      // 401 凭证失效：自救刷新 Token；若刷新亦失败则确认已被踢下线/吊销
+      const httpStatus = e?.response?.status
+      if (httpStatus === 401 || (httpStatus === 403 && String(e?.response?.data?.msg || '').includes('Handshake missing'))) {
+        if (this.onTokenRefresh) {
+          const newToken = await this.onTokenRefresh().catch(() => null)
+          if (newToken) {
+            this.token = newToken
+            this.consecutiveErrors = 0
+            this.timer = setTimeout(() => this.tick(), 2000)
+            return
+          }
         }
+        this.stop()
+        this.onSessionRevoked?.()
+        return
       }
 
       // 连续 3 次失败向 UI 报警

@@ -7,6 +7,7 @@ import { Db } from './db'
 import { GatewayService } from './services/GatewayService'
 import { initCore, syncProfile } from './services/core'
 import { SteamLaunchService } from './services/SteamLaunchService'
+import { CoverPackService } from './services/CoverPackService'
 import { Logger } from './utils/logger'
 import axios from 'axios'
 
@@ -181,6 +182,14 @@ function createTray() {
         if (logFile) shell.showItemInFolder(logFile)
       }
     },
+    {
+      label: 'Steam 录屏与截图',
+      click: () => {
+        SteamLaunchService.openSteamMedia().catch((err) => {
+          console.error('[Tray] 打开 Steam 录屏与截图失败:', err)
+        })
+      }
+    },
     { type: 'separator' },
     {
       label: '彻底退出',
@@ -216,7 +225,7 @@ function setupAppProtocolAndNetwork() {
         const id = u.searchParams.get('id')
         if (id) {
           const cleanId = id.replace(/^steam_gate_/, '')
-          const ts = Math.floor(Date.now() / 1000)
+          const ts = CoverPackService.getSignedTimestamp()
           const secret = process.env.TITAN_CLIENT_SECRET || ''
           const sign = crypto.createHmac('sha256', secret).update(`${cleanId}:${ts}`).digest('hex')
           details.requestHeaders['X-Titan-Timestamp'] = String(ts)

@@ -153,25 +153,28 @@
         </div>
 
         <div class="col-span-7 relative flex flex-col items-center justify-center h-full">
-            <!-- 温和全服公告横幅（悬浮于星环上方，不挤压猫咪居中布局） -->
+            <!-- 顶部系统消息堆叠栏：全服公告 -->
             <div v-if="feedbackStore.latestBroadcast"
-                 class="absolute top-0 left-1/2 -translate-x-1/2 w-full max-w-[600px] max-h-[140px] overflow-y-auto custom-scrollbar px-5 py-3 rounded-2xl border backdrop-blur-md z-30 transition-all shadow-lg"
-                 :class="currentTheme === 'paper'
-                   ? 'bg-[#fffdf7] border-[#5a4e38]/15 text-[#353024] shadow-[0_8px_24px_-10px_rgba(62,54,38,0.12)]'
-                   : currentTheme === 'anime'
-                   ? 'bg-white/90 border-pink-200 text-slate-800 shadow-[0_8px_24px_rgba(244,114,182,0.15)]'
-                   : currentTheme === 'minimal'
-                   ? 'bg-[#0b101b]/85 border-white/15 text-slate-200 shadow-[0_0_25px_rgba(0,0,0,0.5)]'
-                   : 'bg-[#0a0a14]/85 border-primary/30 text-slate-200 shadow-[0_0_25px_rgba(0,243,255,0.08)]'">
-                <div class="flex items-center justify-between gap-3 mb-1">
-                    <div class="flex items-center gap-2 font-bold text-xs tracking-wider"
-                         :class="currentTheme === 'paper' ? 'text-[#5c7d4c]' : currentTheme === 'anime' ? 'text-pink-600' : 'text-primary'">
-                        <span>📢</span>
-                        <span>{{ feedbackStore.latestBroadcast.title || '系统公告' }}</span>
+                 class="absolute top-0 left-1/2 -translate-x-1/2 w-full max-w-[600px] space-y-2 z-30">
+                <div v-if="feedbackStore.latestBroadcast"
+                     class="max-h-[120px] overflow-y-auto custom-scrollbar px-5 py-3 rounded-2xl border backdrop-blur-md transition-all shadow-lg"
+                     :class="currentTheme === 'paper'
+                       ? 'bg-[#fffdf7] border-[#5a4e38]/15 text-[#353024] shadow-[0_8px_24px_-10px_rgba(62,54,38,0.12)]'
+                       : currentTheme === 'anime'
+                       ? 'bg-white/90 border-pink-200 text-slate-800 shadow-[0_8px_24px_rgba(244,114,182,0.15)]'
+                       : currentTheme === 'minimal'
+                       ? 'bg-[#0b101b]/85 border-white/15 text-slate-200 shadow-[0_0_25px_rgba(0,0,0,0.5)]'
+                       : 'bg-[#0a0a14]/85 border-primary/30 text-slate-200 shadow-[0_0_25px_rgba(0,243,255,0.08)]'">
+                    <div class="flex items-center justify-between gap-3 mb-1">
+                        <div class="flex items-center gap-2 font-bold text-xs tracking-wider"
+                             :class="currentTheme === 'paper' ? 'text-[#5c7d4c]' : currentTheme === 'anime' ? 'text-pink-600' : currentTheme === 'minimal' ? 'text-[#bae6fd]' : 'text-primary'">
+                            <span>📢</span>
+                            <span>{{ feedbackStore.latestBroadcast.title || t('feedback.systemBroadcast') }}</span>
+                        </div>
+                        <span class="text-[10px] font-code opacity-50">{{ formatTime(feedbackStore.latestBroadcast.created_at) }}</span>
                     </div>
-                    <span class="text-[10px] font-code opacity-50">{{ formatTime(feedbackStore.latestBroadcast.created_at) }}</span>
+                    <div class="text-xs leading-relaxed whitespace-pre-wrap break-words opacity-90">{{ feedbackStore.latestBroadcast.content }}</div>
                 </div>
-                <div class="text-xs leading-relaxed whitespace-pre-wrap break-words opacity-90">{{ feedbackStore.latestBroadcast.content }}</div>
             </div>
 
             <div class="absolute inset-0 z-20 pointer-events-none overflow-visible">
@@ -301,8 +304,8 @@
 
             <div class="absolute z-20 bottom-4 right-4">
                 <button 
-                  @click="showHistoryModal = true" 
-                  class="group flex items-center gap-4 px-6 py-3 rounded-full transition-all shadow-lg backdrop-blur-md cursor-pointer"
+                  @click="openHistoryModal" 
+                  class="relative group flex items-center gap-4 px-6 py-3 rounded-full transition-all shadow-lg backdrop-blur-md cursor-pointer"
                   :class="currentTheme === 'paper'
                     ? 'bg-[#fffdf7]/95 border border-[#5a4e38]/15 hover:border-[#667b48]/50 hover:bg-[#fffdf7] text-[#353024]'
                     : currentTheme === 'anime' 
@@ -311,6 +314,11 @@
                     ? 'bg-[#0b101b]/85 border border-white/18 hover:border-white/40 hover:bg-white/10 text-white shadow-[0_8px_30px_rgba(0,0,0,0.6)]'
                     : 'bg-[#0a0a10]/90 border border-white/10 hover:border-primary/50 hover:bg-white/5 text-white'"
                 >
+                    <span
+                      v-if="hasUnreadInbox"
+                      class="absolute top-1.5 right-2 w-2.5 h-2.5 rounded-full z-20"
+                      :class="currentTheme === 'paper' ? 'bg-[#ba5243]' : currentTheme === 'minimal' ? 'bg-sky-400 animate-ping' : currentTheme === 'anime' ? 'bg-pink-500 animate-ping' : 'bg-emerald-400 animate-ping'"
+                    ></span>
                     <div class="flex flex-col items-end">
                         
                         <span class="text-xs font-bold tracking-wider" :class="currentTheme === 'paper' ? 'text-[#353024]' : currentTheme === 'anime' ? 'text-slate-800' : 'text-white'">{{ t('feedback.history', { count: totalLogs }) }}</span>
@@ -328,7 +336,7 @@
     </div>
 
     <Teleport to="body">
-    <div v-if="showHistoryModal || selectedLog" class="fixed inset-0 z-[999] flex items-center justify-center animate-fade-in p-8" :class="currentTheme === 'paper' ? 'bg-[#353024]/30 backdrop-blur-xl' : currentTheme === 'anime' ? 'bg-slate-900/30 backdrop-blur-xl' : currentTheme === 'minimal' ? 'bg-[#02050b]/85 backdrop-blur-2xl' : 'bg-black/95 backdrop-blur-2xl'" @click="closeModal">
+    <div v-if="showHistoryModal || selectedLog || selectedSystemChannel" class="fixed inset-0 z-[999] flex items-center justify-center animate-fade-in p-8" :class="currentTheme === 'paper' ? 'bg-[#353024]/30 backdrop-blur-xl' : currentTheme === 'anime' ? 'bg-slate-900/30 backdrop-blur-xl' : currentTheme === 'minimal' ? 'bg-[#02050b]/85 backdrop-blur-2xl' : 'bg-black/95 backdrop-blur-2xl'" @click="closeModal">
         <div class="w-full max-w-[1200px] h-[86vh] rounded-3xl flex overflow-hidden relative transition-all duration-500 shadow-2xl"
              :class="currentTheme === 'paper'
                ? 'bg-[#fffdf7] border border-[#5a4e38]/15 shadow-[0_24px_60px_-14px_rgba(62,54,38,0.22)] text-[#353024]'
@@ -350,6 +358,35 @@
                     <p class="text-xs mt-1 uppercase font-bold" :class="currentTheme === 'paper' ? 'text-[#6b6251]' : currentTheme === 'anime' ? 'text-slate-500' : currentTheme === 'minimal' ? 'text-slate-400' : 'text-gray-500'">{{ t('feedback.logs', { count: totalLogs }) }}</p>
                 </div>
                 <div class="flex-1 overflow-y-auto custom-scrollbar p-4 space-y-2">
+                    <!-- 合并置顶：游戏打折与史低提醒频道 -->
+                    <div v-if="feedbackStore.priceAlerts.length > 0"
+                         @click="openPriceAlertsChannel()"
+                         class="p-5 rounded-2xl cursor-pointer transition-all border flex flex-col gap-2"
+                         :class="selectedSystemChannel === 'price_alerts'
+                           ? (currentTheme === 'paper' ? 'bg-[#f2dfb4]/85 border-[#d4b77b] shadow-sm' : currentTheme === 'anime' ? 'bg-pink-100/70 border-pink-300 shadow-md shadow-pink-200/50' : currentTheme === 'minimal' ? 'bg-white/12 border-white/25 shadow-lg shadow-black/40 text-white' : 'bg-emerald-500/12 border-emerald-400/40 shadow-lg shadow-emerald-500/10')
+                           : (currentTheme === 'paper' ? 'border-[#e4cca0]/60 bg-[#fbf3df]/45 hover:bg-[#fffdf7]' : currentTheme === 'anime' ? 'border-pink-200/70 bg-pink-50/40 hover:bg-pink-50/80' : currentTheme === 'minimal' ? 'border-white/10 bg-white/[0.03] hover:bg-white/[0.08] text-slate-300 hover:text-white' : 'border-emerald-500/20 bg-emerald-500/[0.04] hover:bg-emerald-500/[0.08]')">
+                        <div class="flex justify-between items-center">
+                            <span class="text-xs font-bold uppercase tracking-tighter"
+                                  :class="currentTheme === 'paper' ? 'text-[#7d5619]' : currentTheme === 'anime' ? 'text-pink-600 font-black' : currentTheme === 'minimal' ? 'text-[#bae6fd] font-black' : 'text-emerald-400 font-black'">
+                                🔔 {{ t('feedback.priceAlertLogTag') }}
+                            </span>
+                            <span class="text-[10px] font-code font-bold"
+                                  :class="currentTheme === 'paper' ? 'text-[#6b6251]' : currentTheme === 'anime' ? 'text-slate-400' : currentTheme === 'minimal' ? 'text-slate-400' : 'text-gray-500'">
+                                {{ formatTime(latestPriceAlertTime) }}
+                            </span>
+                        </div>
+                        <div class="text-sm font-medium flex justify-between items-center gap-2"
+                             :class="currentTheme === 'paper' ? 'text-[#353024]' : currentTheme === 'anime' ? 'text-slate-700' : currentTheme === 'minimal' ? 'text-slate-200' : 'text-gray-200'">
+                            <span class="truncate">{{ t('feedback.priceAlertSummary', { count: feedbackStore.priceAlerts.length }) }}</span>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                <span v-if="hasUnreadPriceAlerts" class="w-2 h-2 rounded-full"
+                                      :class="currentTheme === 'paper' ? 'bg-[#ba5243]' : currentTheme === 'minimal' ? 'bg-sky-400 animate-ping' : currentTheme === 'anime' ? 'bg-pink-500 animate-ping' : 'bg-emerald-400 animate-ping'"></span>
+                                <span class="text-[10px] font-code font-bold px-1.5 py-0.5 rounded"
+                                      :class="currentTheme === 'paper' ? 'bg-[#fffdf7] text-[#7d5619] border border-[#e4cca0]' : currentTheme === 'anime' ? 'bg-pink-100 text-pink-600' : currentTheme === 'minimal' ? 'bg-white/10 text-[#bae6fd]' : 'bg-emerald-500/20 text-emerald-300'">{{ feedbackStore.priceAlerts.length }}</span>
+                            </div>
+                        </div>
+                    </div>
+
                     <div v-for="log in allLogs" :key="log.id" @click="openThread(log)" 
                          class="p-5 rounded-2xl cursor-pointer transition-all border flex flex-col gap-2"
                          :class="selectedLog?.id === log.id 
@@ -367,12 +404,18 @@
                             </div>
                          </div>
                     </div>
-                     <div v-if="allLogs.length > 0" class="pt-4 mt-2 border-t" :class="currentTheme === 'paper' ? 'border-[#5a4e38]/12' : currentTheme === 'anime' ? 'border-pink-100' : currentTheme === 'minimal' ? 'border-white/10' : 'border-white/5'">
-                        <button @click="feedbackStore.syncFromServer()" class="w-full text-xs py-2 border border-dashed rounded-lg transition-all cursor-pointer"
-                                :class="currentTheme === 'paper' ? 'text-[#6b6251] hover:text-[#353024] border-[#5a4e38]/20 hover:border-[#667b48]' : currentTheme === 'anime' ? 'text-slate-500 hover:text-pink-600 border-pink-200 hover:border-pink-400' : currentTheme === 'minimal' ? 'text-slate-400 hover:text-white border-white/15 hover:border-white/35' : 'text-gray-500 hover:text-primary border-white/10 hover:border-primary/40'">
-                            🔄 同步最新状态
-                        </button>
-                    </div>
+                </div>
+                <div v-if="allLogs.length > 0 || feedbackStore.priceAlerts.length > 0"
+                     class="shrink-0 p-4 border-t grid grid-cols-2 gap-2"
+                     :class="currentTheme === 'paper' ? 'border-[#5a4e38]/12 bg-[#f6f0e1]/80' : currentTheme === 'anime' ? 'border-pink-100 bg-pink-50/40' : currentTheme === 'minimal' ? 'border-white/10 bg-[#0b101b]/90' : 'border-white/10 bg-black/30'">
+                    <button @click="feedbackStore.syncFromServer()" class="text-xs py-2 px-2.5 border border-dashed rounded-lg transition-all cursor-pointer truncate"
+                            :class="currentTheme === 'paper' ? 'text-[#6b6251] hover:text-[#353024] border-[#5a4e38]/20 hover:border-[#667b48]' : currentTheme === 'anime' ? 'text-slate-500 hover:text-pink-600 border-pink-200 hover:border-pink-400' : currentTheme === 'minimal' ? 'text-slate-400 hover:text-white border-white/15 hover:border-white/35' : 'text-gray-400 hover:text-primary border-white/10 hover:border-primary/40'">
+                        🔄 {{ t('feedback.syncLatest') }}
+                    </button>
+                    <button @click="clearHistory()" class="text-xs py-2 px-2.5 border border-dashed rounded-lg transition-all cursor-pointer truncate"
+                            :class="currentTheme === 'paper' ? 'text-[#993e32]/85 hover:text-[#993e32] border-[#ba5243]/30 hover:border-[#ba5243] hover:bg-[#ba5243]/5' : currentTheme === 'anime' ? 'text-rose-500 hover:text-rose-600 border-rose-200 hover:border-rose-400 hover:bg-rose-50' : currentTheme === 'minimal' ? 'text-rose-300/80 hover:text-rose-300 border-white/15 hover:border-rose-400/50 hover:bg-rose-500/10' : 'text-red-400/80 hover:text-red-300 border-white/10 hover:border-red-500/40 hover:bg-red-500/10'">
+                        🗑 {{ t('feedback.clearLocalRecords') }}
+                    </button>
                 </div>
             </div>
 
@@ -384,13 +427,59 @@
                      :class="currentTheme === 'paper' ? 'border-[#5a4e38]/12 bg-[#f6f0e1]/65' : currentTheme === 'anime' ? 'border-pink-100 bg-white/70' : currentTheme === 'minimal' ? 'border-white/10 bg-[#0e1526]/50' : 'border-white/10 bg-white/2'">
                     <div class="flex items-center gap-3">
                         <span class="w-2.5 h-2.5 rounded-full" :class="currentTheme === 'paper' ? 'bg-[#5c7d4c]' : currentTheme === 'anime' ? 'bg-pink-500 animate-ping' : currentTheme === 'minimal' ? 'bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.8)]' : 'bg-primary animate-ping'"></span>
-                        <span class="font-code tracking-[0.2em] text-base font-bold uppercase" :class="currentTheme === 'paper' ? 'text-[#353024]' : currentTheme === 'anime' ? 'text-slate-800' : 'text-white'">{{ t('feedback.uplinkChannel') }}</span>
+                        <span class="font-code tracking-[0.2em] text-base font-bold uppercase" :class="currentTheme === 'paper' ? 'text-[#353024]' : currentTheme === 'anime' ? 'text-slate-800' : 'text-white'">
+                            {{ selectedSystemChannel === 'price_alerts' ? t('feedback.priceAlertsTitle', { count: feedbackStore.priceAlerts.length }) : t('feedback.uplinkChannel') }}
+                        </span>
                     </div>
-                    <span v-if="selectedLog" class="font-code text-xs" :class="currentTheme === 'paper' ? 'text-[#6b6251]' : currentTheme === 'anime' ? 'text-slate-400' : currentTheme === 'minimal' ? 'text-slate-400 font-medium' : 'text-gray-500'">Root ID: #{{ selectedLog.id }}</span>
+                    <div v-if="selectedSystemChannel === 'price_alerts'" class="flex items-center gap-3">
+                        <button
+                          v-if="feedbackStore.priceAlerts.length > 0"
+                          @click="feedbackStore.clearPriceAlerts()"
+                          class="px-3 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer"
+                          :class="currentTheme === 'paper' ? 'bg-[#fffdf7] border-[#e4cca0] text-[#7d5619] hover:bg-[#fbf3df]' : currentTheme === 'anime' ? 'bg-pink-50 border-pink-200 text-pink-600 hover:bg-pink-100' : currentTheme === 'minimal' ? 'bg-white/5 border-white/15 text-slate-300 hover:text-white hover:bg-white/10' : 'bg-white/5 border-white/10 text-gray-300 hover:text-white hover:border-white/25'"
+                        >
+                          {{ t('feedback.priceAlertClearAll') }}
+                        </button>
+                    </div>
+                    <span v-else-if="selectedLog" class="font-code text-xs" :class="currentTheme === 'paper' ? 'text-[#6b6251]' : currentTheme === 'anime' ? 'text-slate-400' : currentTheme === 'minimal' ? 'text-slate-400 font-medium' : 'text-gray-500'">Root ID: #{{ selectedLog.id }}</span>
                 </div>
 
                 <div ref="chatStreamRef" class="flex-1 overflow-y-auto p-10 custom-scrollbar relative z-10 space-y-6">
-                    <div v-if="selectedLog" class="max-w-4xl mx-auto space-y-6">
+                    <!-- 合并后的史低提醒可滚动清单（支持 100~200+ 条顺畅浏览） -->
+                    <div v-if="selectedSystemChannel === 'price_alerts'" class="max-w-4xl mx-auto">
+                        <div v-if="feedbackStore.priceAlerts.length > 0" class="space-y-2.5">
+                            <div v-for="alert in feedbackStore.priceAlerts" :key="alert.id"
+                                 class="flex items-center justify-between gap-4 px-5 py-3.5 rounded-2xl border transition-all"
+                                 :class="currentTheme === 'paper' ? 'bg-[#fbf3df]/70 border-[#e4cca0] text-[#353024]' : currentTheme === 'anime' ? 'bg-white border-pink-200/90 text-slate-800 shadow-sm' : currentTheme === 'minimal' ? 'bg-white/[0.04] border-white/12 text-slate-100' : 'bg-white/[0.03] border-white/10 text-slate-100'">
+                                <div class="min-w-0 flex-1">
+                                    <div class="flex items-center gap-2">
+                                        <span v-if="alert.isLowest" class="px-2 py-0.5 rounded text-[11px] font-bold shrink-0"
+                                              :class="currentTheme === 'paper' ? 'bg-[#eef4e8] text-[#3f5b32]' : currentTheme === 'anime' ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-500/20 text-emerald-300'">{{ t('feedback.priceAlertLowestBadge') }}</span>
+                                        <span class="font-semibold text-sm truncate">{{ alert.title }}</span>
+                                    </div>
+                                    <div class="text-xs opacity-75 truncate mt-1 flex items-center gap-2">
+                                        <span>{{ formatAlertPrice(alert.priceCur) }}</span>
+                                        <span v-if="alert.priceLow">· {{ t('feedback.priceAlertLowPrefix') }} {{ alert.priceLow }}</span>
+                                        <span class="opacity-55 font-code">· {{ formatTime(alert.createdAt) }}</span>
+                                    </div>
+                                </div>
+                                <div class="flex items-center gap-2 shrink-0">
+                                    <button @click="openSteamStoreFromAlert(alert.appId)" class="px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors"
+                                            :class="currentTheme === 'paper' ? 'bg-[#667b48] text-white hover:bg-[#56693b]' : currentTheme === 'anime' ? 'bg-[#ff7eb3] text-white hover:brightness-105' : currentTheme === 'minimal' ? 'bg-white text-[#050811] hover:bg-[#c8e6ff]' : 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'">
+                                        {{ t('feedback.priceAlertStoreBtn') }}
+                                    </button>
+                                    <button @click="feedbackStore.dismissPriceAlert(alert.id)" class="w-7 h-7 rounded-xl flex items-center justify-center opacity-55 hover:opacity-100 cursor-pointer transition-opacity"
+                                            :class="currentTheme === 'paper' ? 'hover:bg-[#5a4e38]/10' : 'hover:bg-white/10'"
+                                            :title="t('feedback.priceAlertDismiss')">✕</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div v-else class="py-24 flex flex-col items-center justify-center gap-3 opacity-55">
+                            <span class="text-sm font-medium">{{ t('feedback.priceAlertEmpty') }}</span>
+                        </div>
+                    </div>
+
+                    <div v-else-if="selectedLog" class="max-w-4xl mx-auto space-y-6">
                         <div v-for="msg in conversationStream" :key="msg.id || msg.created_at" 
                              class="flex gap-4 items-start animate-slide-in-up"
                              :class="msg.sender_type === 'admin' ? 'flex-row-reverse' : ''">
@@ -489,7 +578,11 @@ const particleClass = ref('top-[50%] left-[5%] opacity-0');
 const cooldown = ref(0);
 const showHistoryModal = ref(false);
 const selectedLogId = ref<number | null>(null);
+const selectedSystemChannel = ref<'price_alerts' | null>(null);
 const selectedLog = computed(() => allLogs.value.find(l => l.id === selectedLogId.value) || null);
+const hasUnreadPriceAlerts = computed(() => feedbackStore.priceAlerts.some(a => a.unread));
+const hasUnreadInbox = computed(() => allLogs.value.some((l: any) => l.has_unread) || hasUnreadPriceAlerts.value);
+const latestPriceAlertTime = computed(() => feedbackStore.priceAlerts[0]?.createdAt || Date.now());
 const chatStreamRef = ref<HTMLElement | null>(null);
 const appendContent = ref('');
 const isAppending = ref(false);
@@ -616,7 +709,23 @@ watch(() => feedbackStore.latestBroadcast?.id, (id) => {
     if (id) feedbackStore.markBroadcastRead();
 });
 
+async function openPriceAlertsChannel() {
+    selectedLogId.value = null;
+    feedbackStore.setActiveRoot(null);
+    selectedSystemChannel.value = 'price_alerts';
+    await feedbackStore.markPriceAlertsRead();
+}
+
+async function openHistoryModal() {
+    showHistoryModal.value = true;
+    const hasUnreadTickets = allLogs.value.some((l: any) => l.has_unread);
+    if ((hasUnreadPriceAlerts.value && !hasUnreadTickets) || (feedbackStore.priceAlerts.length > 0 && allLogs.value.length === 0)) {
+        await openPriceAlertsChannel();
+    }
+}
+
 async function openThread(log: any) {
+    selectedSystemChannel.value = null;
     selectedLogId.value = log.id;
     feedbackStore.setActiveRoot(log.id);
     await feedbackStore.markTicketRead(log.id);
@@ -720,7 +829,14 @@ async function submitAppendData(rootId: number) {
     }
 }
 
-function closeModal() { showHistoryModal.value = false; selectedLogId.value = null; feedbackStore.setActiveRoot(null); }
+function closeModal() { showHistoryModal.value = false; selectedLogId.value = null; selectedSystemChannel.value = null; feedbackStore.setActiveRoot(null); }
+function openSteamStoreFromAlert(appId: string) {
+    if (!/^\d+$/.test(appId)) return;
+    window.electron?.invoke?.('sys:open-external', `https://store.steampowered.com/app/${appId}/`);
+}
+function formatAlertPrice(priceCur?: string) {
+    return String(priceCur || '').replace(/原价\s*/g, '');
+}
 function formatTime(ts: number) { const d = new Date(ts); return `${d.getMonth()+1}/${d.getDate()} ${d.getHours().toString().padStart(2,'0')}:${d.getMinutes().toString().padStart(2,'0')}`; }
 function formatFullTime(ts: number) { const d = new Date(ts); return isNaN(d.getTime()) ? t('feedback.recentLaunch') : d.toLocaleString(); }
 

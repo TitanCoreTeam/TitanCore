@@ -8,6 +8,7 @@ import { TitanProtocol } from './TitanProtocol'
 import { ModeSwitchService } from './ModeSwitchService'
 import { CloudSaveService } from './CloudSaveService'
 import { SteamLaunchService } from './SteamLaunchService'
+import { computeRetiredDlls, DEFAULT_TARGET_DLLS, getCleanupPlan, getConfiguredSpec, resolveRuntimeDll } from '../utils/ostRuntimeArtifacts'
 
 export class EngineService {
 
@@ -43,15 +44,25 @@ export class EngineService {
   }
 
   private static saveEngineConfig(engine: 'ost', remoteVersion: number, remoteConfig: any, toolMirrors?: string[], statusOverride?: string): void {
+    const prevConfig = Db.get<any>(`engine_config_${engine}`);
     const mirrors = toolMirrors || remoteConfig.mirrors || (remoteConfig.tool_url ? [remoteConfig.tool_url] : []);
     const resolvedStatus = statusOverride || (remoteVersion > 0 ? (remoteConfig.engine_status || 'ready') : 'pending');
+    const nextTargetDlls = Array.isArray(remoteConfig.target_dlls) && remoteConfig.target_dlls.length > 0
+      ? remoteConfig.target_dlls
+      : (Array.isArray(prevConfig?.target_dlls) && prevConfig.target_dlls.length > 0 ? prevConfig.target_dlls : DEFAULT_TARGET_DLLS);
+    const nextRuntimeDll = typeof remoteConfig.runtime_dll === 'string' && remoteConfig.runtime_dll.trim()
+      ? remoteConfig.runtime_dll.trim()
+      : resolveRuntimeDll(nextTargetDlls);
+    const retiredDlls = computeRetiredDlls(prevConfig, nextTargetDlls, nextRuntimeDll);
     Db.set(`engine_config_${engine}`, {
       version: remoteVersion,
       engine_status: resolvedStatus,
       tool_url: remoteConfig.tool_url,
       mirrors: mirrors,
       tool_sha256: remoteConfig.tool_sha256,
-      target_dlls: remoteConfig.target_dlls,
+      target_dlls: nextTargetDlls,
+      runtime_dll: nextRuntimeDll,
+      retired_dlls: retiredDlls,
       plugin_dir: remoteConfig.plugin_dir,
       updated_at: Date.now()
     });
@@ -98,7 +109,19 @@ export class EngineService {
         } else {
           const deployedVersion = localConfig.version || 0
           const syncedStatus = deployedVersion > 0 ? (remoteConfig.engine_status || 'ready') : 'pending'
-          this.saveEngineConfig(engine, deployedVersion, remoteConfig, undefined, syncedStatus)
+          // 若本地已有旧版部署且远端存在更新包，在新 ost.zip 实际下载落盘前保留已部署工件清单，避免未升级前出现清单/磁盘割裂
+          const configToSync =
+            deployedVersion > 0 &&
+            remoteVersion > deployedVersion &&
+            Array.isArray(localConfig.target_dlls) &&
+            localConfig.target_dlls.length > 0
+              ? {
+                  ...remoteConfig,
+                  target_dlls: localConfig.target_dlls,
+                  runtime_dll: localConfig.runtime_dll
+                }
+              : remoteConfig
+          this.saveEngineConfig(engine, deployedVersion, configToSync, undefined, syncedStatus)
           console.log(`[EngineService] Engine ${engine} status synced, deployed v${deployedVersion}`)
         }
 
@@ -217,11 +240,18 @@ export class EngineService {
       const detectRes = await SteamDetector.detect()
       if (!detectRes?.path) return { success: false, error: 'ERR_STEAM_MISSING' }
 
-      // 存量自愈：旧时代 dwmapi 劫持已废弃，引擎更新时静默清理
-      for (const dead of ['dwmapi.dll', 'dwmapi.dll.bak']) {
-        const p = path.join(detectRes.path, dead)
-        if (fs.existsSync(p)) {
-          try { fs.unlinkSync(p) } catch {}
+      const spec = getConfiguredSpec({
+        target_dlls: remoteConfig.target_dlls,
+        runtime_dll: remoteConfig.runtime_dll
+      })
+      const cleanupPlan = getCleanupPlan(ModeSwitchService.getMode(), spec)
+      // 存量自愈：旧时代代理劫持与已退役运行时 DLL 在引擎更新时静默清理
+      for (const baseDir of [detectRes.path, ModeSwitchService.ostDir]) {
+        for (const dead of cleanupPlan.retiredWithBak) {
+          const p = path.join(baseDir, dead)
+          if (fs.existsSync(p)) {
+            try { fs.unlinkSync(p) } catch {}
+          }
         }
       }
       const mirrors = remoteConfig.mirrors || (remoteConfig.tool_url ? [remoteConfig.tool_url] : [])
@@ -230,7 +260,8 @@ export class EngineService {
         tool_url: remoteConfig.tool_url,
         tool_mirrors: mirrors,
         tool_sha256: remoteConfig.tool_sha256,
-        target_dlls: remoteConfig.target_dlls || ['xinput1_4.dll', 'OpenSteamTool.dll', 'cloud_redirect.dll', 'cloud_redirect_cli.exe'],
+        target_dlls: spec.targetDlls,
+        runtime_dll: spec.runtimeDll,
         fast_mode: false,
         expected_engine_version: remoteConfig.engine_version || 0,
         allow_during_mode_switch: allowDuringModeSwitch
@@ -374,6 +405,16 @@ export function registerEngineService() {
     } catch (e: any) {
       console.error('[EngineService] ost:scan-anticheat-games 异常:', e)
       return []
+    }
+  })
+
+  ipcMain.removeHandler('ost:open-media')
+  ipcMain.handle('ost:open-media', async () => {
+    try {
+      return await SteamLaunchService.openSteamMedia()
+    } catch (e: any) {
+      console.error('[EngineService] ost:open-media 异常:', e)
+      return { success: false, error: TitanProtocol.translateError(e, 'ERR_OPEN_MEDIA_FAILED') }
     }
   })
 }

@@ -1,7 +1,7 @@
 // 文件名: src/main/services/SteamLaunchService.ts
 // TC 侧适配 第3批: 从 TC 启动 Steam(纯净=挂起注入+握手; 经典=普通启动; 失败自动降级)
 import { spawn } from 'node:child_process'
-import { app } from 'electron'
+import { app, shell } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import { SteamDetector } from './SteamDetector'
@@ -13,6 +13,7 @@ import { AchievementSyncService } from './AchievementSyncService'
 import { Logger } from '../utils/logger'
 import { WinNative } from '../utils/winNative'
 import { TitanProtocol } from './TitanProtocol'
+import { DEFAULT_TOML_FILE, resolveLaunchRuntimeArtifact } from '../utils/ostRuntimeArtifacts'
 
 export interface LaunchSteamResult {
   success: boolean
@@ -22,6 +23,7 @@ export interface LaunchSteamResult {
   patternFailed?: boolean
   account?: string
   accountName?: string
+  missingFile?: string
   error?: string
 }
 
@@ -101,7 +103,7 @@ export class SteamLaunchService {
       } else {
         cleanEnv.CR_STATE_DIR = ModeSwitchService.ostDir
       }
-      const p = spawn(steamExe, ['-websocket'], {
+      const p = spawn(steamExe, [], {
         detached: true,
         stdio: 'ignore',
         cwd: path.dirname(steamExe),
@@ -128,8 +130,9 @@ export class SteamLaunchService {
 
       const mode = ModeSwitchService.getMode()
       const ostRoot = mode === 'pure' ? ModeSwitchService.ostDir : steamPath
-      const dllPath = path.join(ostRoot, 'OpenSteamTool.dll')
-      const tomlPath = path.join(ostRoot, 'opensteamtool.toml')
+      const { expectedDll, resolvedPath: runtimeDllPath } = resolveLaunchRuntimeArtifact(ostRoot)
+      const dllPath = runtimeDllPath || path.join(ostRoot, expectedDll)
+      const tomlPath = path.join(ostRoot, DEFAULT_TOML_FILE)
       const native = this.loadNative()
 
       await ModeSwitchService.ensureSteamDead()
@@ -207,9 +210,16 @@ export class SteamLaunchService {
       // 纯净模式: 预写启用分流(启动前定案; 最终失败回滚 false)
       ModeSwitchService.setTomlKey(tomlPath, 'diversion', 'enabled', 'true')
 
-      if (!native || !fs.existsSync(dllPath)) {
+      if (!native || !runtimeDllPath) {
         this.plainLaunch(steamExe)
-        return { success: true, handshake: false, degraded: true, error: !native ? 'NATIVE_MISSING' : 'DLL_MISSING', ...(patternFailed ? { patternFailed: true } : {}) }
+        return {
+          success: true,
+          handshake: false,
+          degraded: true,
+          error: !native ? 'NATIVE_MISSING' : 'DLL_MISSING',
+          ...(!native ? {} : { missingFile: expectedDll }),
+          ...(patternFailed ? { patternFailed: true } : {})
+        }
       }
 
       const timeouts = [25000, 35000]
@@ -265,6 +275,26 @@ export class SteamLaunchService {
       return { success: false, native: true, error: TitanProtocol.translateError(e, 'ERR_LAUNCH_FAILED') }
     } finally {
       this.busy = false
+    }
+  }
+
+  // 一键直达 Steam 录屏与截图管理面板（若 Steam 未启动，先走受管启动防绕过纯净注入）
+  static async openSteamMedia(): Promise<{ success: boolean; launched?: boolean; error?: string }> {
+    try {
+      const running = WinNative.isProcessRunning('steam.exe')
+      if (!running) {
+        const launchRes = await this.launchSteam()
+        if (!launchRes.success) {
+          return { success: false, error: launchRes.error || 'ERR_LAUNCH_FAILED' }
+        }
+        // 等待刚拉起的 Steam 客户端完成基础 IPC 与协议监听后再触发跳转
+        await new Promise((r) => setTimeout(r, 1200))
+      }
+      await shell.openExternal('steam://open/media')
+      return { success: true, launched: !running }
+    } catch (e: any) {
+      console.error('[SteamLaunchService] 打开 Steam 录屏与截图异常:', e?.message)
+      return { success: false, error: TitanProtocol.translateError(e, 'ERR_OPEN_MEDIA_FAILED') }
     }
   }
 

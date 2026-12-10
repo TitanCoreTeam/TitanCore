@@ -1,6 +1,8 @@
 // 文件路径: \src\main\services\core.ts
 import { ipcMain, BrowserWindow, shell, dialog, app, protocol, net } from 'electron'
 import fs from 'node:fs'
+import os from 'node:os'
+import crypto from 'node:crypto'
 import { spawn, execFile } from 'node:child_process'
 import util from 'node:util'
 import { Readable } from 'stream'
@@ -54,6 +56,12 @@ const DEFAULT_NODES: Record<string, string> = {
   node4: process.env.TITAN_NODE_4 || ''
 }
 
+const formatNodeLabel = (nodeId?: string | null): string => {
+  if (!nodeId || nodeId === 'auto') return '自动'
+  const map: Record<string, string> = { node1: '节点1', node2: '节点2', node3: '节点3', node4: '节点4' }
+  return map[nodeId] || nodeId
+}
+
 let activeNodeUrls: Record<string, string> | null = null
 let currentConnectedNode: string | null = null
 let mainWindowRef: BrowserWindow | null = null
@@ -104,6 +112,7 @@ async function doConnect(nodeId: string, timeoutMs = 8000) {
   try {
     const res = await titanFetch(`${url}?t=${Date.now()}`, { timeout: timeoutMs })
     if (!res.ok) return { success: false }
+    CoverPackService.syncServerTimeFromHeader(res.headers.get('date'))
     const seed = await res.json()
     if (!seed || typeof seed !== 'object') return { success: false }
 
@@ -123,8 +132,8 @@ async function doConnect(nodeId: string, timeoutMs = 8000) {
     currentConnectedNode = nodeId
     EngineService.initEngineConfig().catch(() => {})
     return { success: true, seed }
-  } catch (e) {
-    console.error('[NET] doConnect failed:', e)
+  } catch (e: any) {
+    console.error(`[NET] ${formatNodeLabel(nodeId)} 连接失败:`, e?.message || 'NETWORK_ERROR')
     return { success: false }
   }
 }
@@ -132,7 +141,7 @@ async function doConnect(nodeId: string, timeoutMs = 8000) {
 // Happy Eyeballs: in-memory staggered ladder probing (session-only, never persists selectedNode)
 export const autoConnect = async () => {
   const saved = Db.get<{ selectedNode: string; nodes?: Record<string, string> }>('titan_nodes')
-  console.log('[NET:AutoConnect] 启动自动连接, 读取本地保存节点状态:', JSON.stringify(saved))
+  console.log(`[NET:AutoConnect] 启动自动连接, 本地保存节点策略: ${formatNodeLabel(saved?.selectedNode)}`)
   activeNodeUrls = saved?.nodes || null
 
   // 0. one-time legacy normalize & node-order migration
@@ -173,25 +182,27 @@ export const autoConnect = async () => {
   const { signal } = abortController
 
   const attemptConnect = async (nodeId: string): Promise<{ nodeId: string; seed: any }> => {
+    const label = formatNodeLabel(nodeId)
     const url = getNodeUrl(nodeId)
-    console.log(`[NET:Probe] 开始探测节点 [${nodeId}], 目标URL: ${url}`)
+    console.log(`[NET:Probe] 开始探测 ${label}`)
     if (!url) {
-      console.warn(`[NET:Probe] 节点 [${nodeId}] 解析URL为空!`)
+      console.warn(`[NET:Probe] ${label} 配置为空!`)
       throw new Error('ERR_EMPTY_URL')
     }
     const startTime = Date.now()
     try {
       const res = await titanFetch(`${url}?t=${Date.now()}`, { signal, timeout: 6000 })
       const elapsed = Date.now() - startTime
-      console.log(`[NET:Probe] 节点 [${nodeId}] HTTP响应: 状态码=${res.status}, 耗时=${elapsed}ms`)
+      console.log(`[NET:Probe] ${label} HTTP响应: 状态码=${res.status}, 耗时=${elapsed}ms`)
       if (!res.ok) throw new Error(`HTTP_${res.status}`)
+      CoverPackService.syncServerTimeFromHeader(res.headers.get('date'))
       const seed = await res.json()
       if (!seed || typeof seed !== 'object') throw new Error('ERR_INVALID_SEED')
-      console.log(`[NET:Probe] 节点 [${nodeId}] 数据校验通过`)
+      console.log(`[NET:Probe] ${label} 数据校验通过`)
       return { nodeId, seed }
     } catch (err: any) {
       const elapsed = Date.now() - startTime
-      console.warn(`[NET:Probe] 节点 [${nodeId}] 探测失败(耗时${elapsed}ms): ${err?.message || err}`)
+      console.warn(`[NET:Probe] ${label} 探测失败(耗时${elapsed}ms): ${err?.message || err}`)
       throw err
     }
   }
@@ -303,6 +314,7 @@ async function requestBootstrap(): Promise<any | null> {
       headers: { 'X-Titan-Token': token }
     })
     if (!res.ok) return null
+    CoverPackService.syncServerTimeFromHeader(res.headers.get('date'))
     const json = await res.json() as { data?: { data?: string } | string }
     const hexPayload = typeof json.data === 'object' ? json.data?.data : json.data
     if (!hexPayload) return null
@@ -373,15 +385,75 @@ const issueTicket = async (data: any, identifier: string, expire: number): Promi
   return { success: true, msg: 'SUCCESS_AUTH' }
 }
 
+const CLIENT_DEVICE_ID_KEY = 'client_device_id'
+
+function getClientDeviceMeta() {
+  let deviceId = ''
+  try {
+    const saved = String(Db.get<string>(CLIENT_DEVICE_ID_KEY) || '').trim()
+    if (/^tc_[a-f0-9]{24,48}$/.test(saved)) {
+      deviceId = saved
+    }
+  } catch {}
+  if (!deviceId) {
+    deviceId = `tc_${crypto.randomBytes(16).toString('hex')}`
+    try { Db.set(CLIENT_DEVICE_ID_KEY, deviceId) } catch {}
+  }
+
+  let deviceName = 'Windows PC'
+  try {
+    const host = os.hostname().replace(/[\x00-\x1F\x7F]/g, '').trim()
+    if (host) deviceName = host.slice(0, 64)
+  } catch {}
+
+  let osInfo = 'Windows'
+  try {
+    const parts = (os.release() || '').split('.')
+    const build = parseInt(parts[2] || '0', 10)
+    if (parts[0] === '10' && parts[1] === '0') {
+      osInfo = build >= 22000 ? 'Windows 11' : 'Windows 10'
+    } else if (process.platform !== 'win32') {
+      osInfo = process.platform
+    }
+  } catch {}
+
+  let clientVersion = ''
+  try {
+    clientVersion = app.getVersion() || ''
+  } catch {}
+
+  return {
+    device_id: deviceId,
+    device_name: deviceName,
+    os_info: osInfo,
+    client_version: clientVersion
+  }
+}
+
+function invalidateLocalSession(reason = 'ERR_SESSION_REVOKED') {
+  HeartbeatService.stop()
+  Db.setEncrypted('auth_ticket', null)
+  Db.set('user_profile', null)
+  CloudSaveService.clearSessionSyncState()
+  SecurityService.initializeNetworkSecurity('')
+  safeSend('auth:session-invalid', { message: reason })
+}
+
 async function handleLogin(identification: string, password: string) {
-  const result = await requestBase64<any>('/titan/titan_auth.php', { action: 'login', identification, password, device_id: 'titan_desktop_v15' })
+  const result = await requestBase64<any>('/titan/titan_auth.php', { action: 'login', identification, password, ...getClientDeviceMeta() })
   if (result.err) return { success: false, msg: result.err }
   const data = result.data
   return data?.access_token ? await issueTicket(data, identification, 7200) : { success: false, msg: 'ERR_INVALID_CREDENTIALS' }
 }
 
+// Anti-abuse registration challenge hook (production solver omitted in public open-source build)
+async function fetchRegistrationChallengeFields(): Promise<Record<string, any>> {
+  return {}
+}
+
 async function handleRegister(username: string, email: string, password: string) {
-  const result = await requestBase64<any>('/titan/titan_register.php', { username, email, password, device_id: 'titan_desktop_v15' })
+  const challengeFields = await fetchRegistrationChallengeFields()
+  const result = await requestBase64<any>('/titan/titan_register.php', { username, email, password, ...challengeFields, ...getClientDeviceMeta() })
   if (result.err) return { success: false, msg: result.err }
   const data = result.data
   return data?.access_token ? await issueTicket(data, username, 3600) : { success: false, msg: 'ERR_REGISTER_REJECTED' }
@@ -390,7 +462,7 @@ async function handleRegister(username: string, email: string, password: string)
 async function handleRefresh() {
   const t = Db.getEncrypted<any>('auth_ticket')
   if (!t?.refresh_token) return { success: false, msg: 'ERR_TICKET_LOST' }
-  const result = await requestBase64<any>('/titan/titan_auth.php', { action: 'refresh', refresh_token: t.refresh_token, device_id: 'titan_desktop_v15' })
+  const result = await requestBase64<any>('/titan/titan_auth.php', { action: 'refresh', refresh_token: t.refresh_token, ...getClientDeviceMeta() })
   if (result.err) return { success: false, msg: result.err }
   const data = result.data
   if (!data?.access_token) return { success: false, msg: 'ERR_TICKET_EXPIRED' }
@@ -531,6 +603,9 @@ export function initCore(mainWindow: BrowserWindow, isFirstLaunch = false) {
   HeartbeatService.onTokenRefresh = async () => {
     const res = await handleRefresh()
     return res.success ? (Db.getEncrypted<any>('auth_ticket')?.token || null) : null
+  }
+  HeartbeatService.onSessionRevoked = () => {
+    invalidateLocalSession('ERR_SESSION_REVOKED')
   }
   UpdaterService.registerIpcHandlers()
 
@@ -770,6 +845,18 @@ export function initCore(mainWindow: BrowserWindow, isFirstLaunch = false) {
 
   ipcMain.removeHandler('auth:logout')
   ipcMain.handle('auth:logout', async () => {
+    const sUrl = Db.get<any>('app_seed_config')?.serverUrl || serverUrl
+    const token = Db.getEncrypted<any>('auth_ticket')?.token || ''
+    if (sUrl && token) {
+      try {
+        await titanFetch(`${sUrl}/titan/device_sessions.php`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Titan-Token': token },
+          body: JSON.stringify({ action: 'logout_current' }),
+          signal: AbortSignal.timeout(2500)
+        })
+      } catch {}
+    }
     HeartbeatService.stop()
     Db.setEncrypted('auth_ticket', null)
     Db.set('user_profile', null)
@@ -777,6 +864,56 @@ export function initCore(mainWindow: BrowserWindow, isFirstLaunch = false) {
     SecurityService.initializeNetworkSecurity('')
     safeSend('auth:logout-success', { mode: 'hard' })
     return { success: true }
+  })
+
+  const callDeviceSessionsApi = async (payload: Record<string, any>) => {
+    const sUrl = Db.get<any>('app_seed_config')?.serverUrl || serverUrl
+    const token = Db.getEncrypted<any>('auth_ticket')?.token || ''
+    if (!sUrl || !token) return { success: false, code: 'UNAUTHORIZED', msg: 'ERR_LOGIN_REQUIRED' }
+    try {
+      const res = await titanFetch(`${sUrl}/titan/device_sessions.php`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Titan-Token': token },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(8000)
+      })
+      const json = await res.json().catch(() => null) as any
+      if (res.status === 401 || json?.code === 401) {
+        invalidateLocalSession('ERR_SESSION_REVOKED')
+        return { success: false, code: 'UNAUTHORIZED', msg: 'ERR_SESSION_REVOKED' }
+      }
+      if (!res.ok || !json || json.code !== 200) {
+        return { success: false, msg: json?.msg || `HTTP_${res.status}` }
+      }
+      return { success: true, ...(json.data || {}) }
+    } catch {
+      return { success: false, msg: 'ERR_NETWORK_ERROR' }
+    }
+  }
+
+  ipcMain.removeHandler('auth:list-devices')
+  ipcMain.handle('auth:list-devices', async () => {
+    const res = await callDeviceSessionsApi({ action: 'list', ...getClientDeviceMeta() })
+    if (!res.success) return res
+    return {
+      success: true,
+      maxDevices: Number(res.max_devices || 5),
+      devices: Array.isArray(res.devices) ? res.devices : []
+    }
+  })
+
+  ipcMain.removeHandler('auth:kick-devices')
+  ipcMain.handle('auth:kick-devices', async (_e, deviceIds: number[]) => {
+    const cleanIds = Array.isArray(deviceIds)
+      ? Array.from(new Set(deviceIds.map((v) => Math.trunc(Number(v))).filter((v) => v > 0))).slice(0, 20)
+      : []
+    if (cleanIds.length === 0) return { success: true, kicked: 0 }
+    return await callDeviceSessionsApi({ action: 'kick', device_ids: cleanIds })
+  })
+
+  ipcMain.removeHandler('auth:kick-other-devices')
+  ipcMain.handle('auth:kick-other-devices', async () => {
+    return await callDeviceSessionsApi({ action: 'kick_others' })
   })
 
   ipcMain.removeHandler('auth:refresh')
@@ -931,13 +1068,17 @@ export function initCore(mainWindow: BrowserWindow, isFirstLaunch = false) {
     }
   })
 
-  const tcdbMetaCache = new Map<string, { cn_support: number; review_pct: number } | null>()
+  const tcdbMetaCache = new Map<string, { meta: Record<string, any> | null; ts: number }>()
   ipcMain.removeHandler('sys:get-tcdb-meta')
-  ipcMain.handle('sys:get-tcdb-meta', async (_e, appId: string) => {
+  ipcMain.handle('sys:get-tcdb-meta', async (_e, appId: string, country?: string) => {
     const cleanId = String(appId || '').replace(/^(?:steam_gate_|titan_protocol_)/, '').trim()
     if (!/^\d+$/.test(cleanId)) return { success: false, meta: null }
-    if (tcdbMetaCache.has(cleanId)) {
-      return { success: true, meta: tcdbMetaCache.get(cleanId) ?? null }
+    const rawCc = String(country || 'CN').trim().toUpperCase()
+    const cc = ['CN', 'TW', 'US', 'HK', 'JP', 'GB', 'EU'].includes(rawCc) ? rawCc : 'CN'
+    const cacheKey = `${cleanId}:${cc}`
+    const cached = tcdbMetaCache.get(cacheKey)
+    if (cached && Date.now() - cached.ts < 15 * 60 * 1000) {
+      return { success: true, meta: cached.meta }
     }
 
     const sUrl = Db.get<any>('app_seed_config')?.serverUrl || serverUrl
@@ -948,7 +1089,7 @@ export function initCore(mainWindow: BrowserWindow, isFirstLaunch = false) {
       const res = await titanFetch(`${sUrl}/titan/titan_gateway.php`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Titan-Token': token },
-        body: JSON.stringify({ action: 'tcdb_meta', app_id: cleanId })
+        body: JSON.stringify({ action: 'tcdb_meta', app_id: cleanId, country: cc })
       })
       if (!res.ok) return { success: false, meta: null }
       const json = await res.json()
@@ -958,7 +1099,7 @@ export function initCore(mainWindow: BrowserWindow, isFirstLaunch = false) {
         try { decrypted = JSON.parse(decrypted) } catch {}
       }
       const meta = decrypted?.meta || decrypted?.data?.meta || null
-      tcdbMetaCache.set(cleanId, meta)
+      tcdbMetaCache.set(cacheKey, { meta, ts: Date.now() })
       return { success: true, meta }
     } catch {
       return { success: false, meta: null }
@@ -1007,6 +1148,7 @@ export function initCore(mainWindow: BrowserWindow, isFirstLaunch = false) {
     let effectiveToolMirrors = engineConfig.mirrors || []
     let effectiveToolSha256 = engineConfig.tool_sha256 || ''
     let effectiveTargetDlls = engineConfig.target_dlls || []
+    let effectiveRuntimeDll = engineConfig.runtime_dll || ''
     let expectedEngineVersion = engineConfig.version || 0
 
     try {
@@ -1019,6 +1161,7 @@ export function initCore(mainWindow: BrowserWindow, isFirstLaunch = false) {
         if (updateCheck.remoteConfig.mirrors?.length) effectiveToolMirrors = updateCheck.remoteConfig.mirrors
         if (updateCheck.remoteConfig.tool_sha256) effectiveToolSha256 = updateCheck.remoteConfig.tool_sha256
         if (updateCheck.remoteConfig.target_dlls?.length) effectiveTargetDlls = updateCheck.remoteConfig.target_dlls
+        if (updateCheck.remoteConfig.runtime_dll) effectiveRuntimeDll = updateCheck.remoteConfig.runtime_dll
       }
     } catch (e: any) {
       console.warn('[titan:deploy-game] 引擎版本静默校验跳过 (网络离线或异常):', e.message)
@@ -1032,6 +1175,7 @@ export function initCore(mainWindow: BrowserWindow, isFirstLaunch = false) {
       manifest_url: secureLinkRes.mirrors[0]?.url || secureLinkRes.mirrors[0],
       manifest_mirrors: secureLinkRes.mirrors.map((m: any) => m.url || m).filter(Boolean),
       target_dlls: effectiveTargetDlls,
+      runtime_dll: effectiveRuntimeDll || undefined,
       fast_mode: effectiveFastMode,
       expected_engine_version: expectedEngineVersion
     }

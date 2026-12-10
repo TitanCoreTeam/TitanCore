@@ -136,8 +136,8 @@ static LaunchOutcome DoLaunch(const std::wstring& steamExe, const std::wstring& 
   PROCESS_INFORMATION pi = {};
   BOOL created = FALSE;
 
-  // 智能构造命令行：强制注入 -websocket 参数，杜绝国内运营商 UDP 丢包及保障 OST 协议拦截
-  std::wstring cmdLine = L"\"" + steamExe + L"\" -websocket";
+  // 原生命令行启动，不强制附加 -websocket 等网络参数，避免部分网络环境下下载降速
+  std::wstring cmdLine = L"\"" + steamExe + L"\"";
   std::vector<wchar_t> cmdLineBuf(cmdLine.begin(), cmdLine.end());
   cmdLineBuf.push_back(L'\0');
 
@@ -210,6 +210,14 @@ static LaunchOutcome DoLaunch(const std::wstring& steamExe, const std::wstring& 
     // 5. 等 OST 握手事件(超时照样放行, 由调用方决策)
     DWORD wfso = WaitForSingleObject(hEvent, timeoutMs);
     out.handshake = (wfso == WAIT_OBJECT_0);
+    if (!out.handshake) {
+      if (wfso == WAIT_TIMEOUT) {
+        out.error = "OST_RDV_EVENT handshake timed out (" + std::to_string(timeoutMs) + "ms)";
+      } else {
+        out.error = "WaitForSingleObject(OST_RDV_EVENT) failed (rc=" + std::to_string(wfso) +
+                    ", gle=" + std::to_string(GetLastError()) + ")";
+      }
+    }
   }
 
   // 6. 放行主线程并收尾
@@ -291,6 +299,7 @@ static std::vector<ProcEntry> SnapshotProcesses() {
   pe.dwSize = sizeof(pe);
   if (Process32FirstW(hSnap, &pe)) {
     do {
+      if (pe.cntThreads == 0) continue; // skip exited kernel zombie processes
       procs.push_back({ pe.th32ProcessID, pe.th32ParentProcessID, pe.szExeFile });
     } while (Process32NextW(hSnap, &pe));
   }

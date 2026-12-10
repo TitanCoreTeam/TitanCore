@@ -490,6 +490,23 @@
                 <span>{{ t('settings.coreEnv.titleCore') }}</span>
               </h3>
               <div class="flex items-center gap-3">
+                <!-- 设备管理（紧邻导出日志左侧） -->
+                <button
+                  v-if="authStore.isLoggedIn"
+                  type="button"
+                  @click="showDeviceManager = true"
+                  class="h-9 px-4 rounded-xl text-xs font-bold tracking-wider flex items-center border transition-all whitespace-nowrap"
+                  :class="currentTheme === 'anime'
+                    ? 'border-[#ffd6e7] text-[#6e5060] bg-[#fff7fa] hover:bg-pink-50 hover:text-[#ff66a3] hover:border-[#ffa6ca]'
+                    : (currentTheme === 'paper'
+                      ? 'border-[rgba(90,78,56,0.16)] text-[#353024] bg-[#fffdf7] hover:bg-[#f6ebd0] hover:border-[#d4b77b] hover:text-[#352d1e] rounded-xl'
+                      : (currentTheme === 'minimal'
+                        ? 'border-white/18 text-[#e2ecff] bg-white/5 hover:bg-white/12 hover:text-white hover:border-white/30'
+                        : 'border-white/10 text-zinc-400 bg-white/[0.02] hover:bg-[#00f3ff]/[0.04] hover:text-[#00f3ff] hover:border-[#00f3ff]/30'))"
+                >
+                  {{ t('settings.deviceManagerBtn') }}
+                </button>
+
                 <!-- 导出日志 -->
                 <button
                   type="button"
@@ -825,6 +842,11 @@
       :visible="showAccountMatrixModal" 
       @close="showAccountMatrixModal = false" 
       @saved="handleGateSaved"
+    />
+
+    <DeviceManagerModal
+      :visible="showDeviceManager"
+      @close="showDeviceManager = false"
     />
 
     <BaseModal 
@@ -1243,6 +1265,7 @@ import DocumentationModal from './DocumentationModal.vue'
 import SponsorModal from './SponsorModal.vue'
 import DiagnosticsModal from './DiagnosticsModal.vue'
 import AccountMatrixModal from './AccountMatrixModal.vue'
+import DeviceManagerModal from './modals/DeviceManagerModal.vue'
 import Swal from 'sweetalert2'
 import { tcToast } from '../utils/tcToast'
 import { useTheme } from '../composables/useTheme'
@@ -1433,6 +1456,7 @@ const isDetectingSteam = ref(false)
 
 // 控制台与云存档核心状态
 const showAccountMatrixModal = ref(false)
+const showDeviceManager = ref(false)
 const cloudSaveEnabled = ref(true)
 const isTogglingCloud = ref(false)
 

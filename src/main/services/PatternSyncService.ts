@@ -50,21 +50,58 @@ export class PatternSyncService {
   }
 
   /**
-   * 校验拉取到的文本是否为合法 TOML（非空、非 HTML/XML 报错页、包含节头）
+   * 校验拉取/缓存的文本是否为合法 Pattern/IPC TOML（防空文件、HTML/WAF 报错页、JSON 或残缺片段）
    */
-  private static isValidTomlContent(content: string): boolean {
+  private static isValidTomlContent(content: string, category?: 'pattern' | 'ipc'): boolean {
     const trimmed = content.trim()
-    if (!trimmed) return false
+    if (!trimmed || trimmed.length > 1048576) return false
     const lower = trimmed.toLowerCase()
     if (
       lower.startsWith('<') ||
       lower.startsWith('<!doctype') ||
       lower.startsWith('<html') ||
-      lower.startsWith('<?xml')
+      lower.startsWith('<?xml') ||
+      lower.startsWith('{')
     ) {
       return false
     }
-    return trimmed.includes('[') && trimmed.includes(']')
+
+    let hasSection = false
+    let hasAssignment = false
+    for (const rawLine of trimmed.split(/\r?\n/)) {
+      const line = rawLine.trim()
+      if (!line || line.startsWith('#')) continue
+      if (line.startsWith('[') && line.endsWith(']') && line.length >= 3) {
+        hasSection = true
+      } else if (line.includes('=')) {
+        hasAssignment = true
+      }
+      if (hasSection && hasAssignment) break
+    }
+    if (!hasSection || !hasAssignment) return false
+
+    if (category === 'pattern') {
+      return /(?:^|\n)\s*name\s*=/m.test(trimmed) &&
+             /(?:^|\n)\s*rva\s*=/m.test(trimmed) &&
+             /(?:^|\n)\s*sig\s*=/m.test(trimmed)
+    }
+    if (category === 'ipc') {
+      return /(?:^|\n)\s*funcHash\s*=/m.test(trimmed) &&
+             /(?:^|\n)\s*method_index\s*=/m.test(trimmed)
+    }
+    return true
+  }
+
+  private static isValidLocalTomlFile(filePath: string, category: 'pattern' | 'ipc'): boolean {
+    try {
+      if (!fs.existsSync(filePath)) return false
+      const stat = fs.statSync(filePath)
+      if (!stat.isFile() || stat.size <= 0 || stat.size > 1048576) return false
+      const raw = fs.readFileSync(filePath, 'utf-8')
+      return this.isValidTomlContent(raw, category)
+    } catch {
+      return false
+    }
   }
 
   /**
@@ -73,6 +110,7 @@ export class PatternSyncService {
   private static async fetchFromRawSource(
     sourceName: string,
     url: string,
+    category: 'pattern' | 'ipc',
     signal: AbortSignal
   ): Promise<{ source: string; content: string }> {
     const res = await titanFetch(url, {
@@ -87,7 +125,7 @@ export class PatternSyncService {
       throw new Error(`HTTP_${res.status}`)
     }
     const text = await res.text()
-    if (!this.isValidTomlContent(text)) {
+    if (!this.isValidTomlContent(text, category)) {
       throw new Error('INVALID_TOML')
     }
     return { source: sourceName, content: text }
@@ -124,7 +162,7 @@ export class PatternSyncService {
     }
     const json = await res.json() as { code?: number; data?: { content?: string } }
     const tomlContent = json?.data?.content
-    if (json?.code !== 200 || typeof tomlContent !== 'string' || !this.isValidTomlContent(tomlContent)) {
+    if (json?.code !== 200 || typeof tomlContent !== 'string' || !this.isValidTomlContent(tomlContent, target.category)) {
       throw new Error('NOT_FOUND')
     }
     return { source: 'node', content: tomlContent }
@@ -141,12 +179,12 @@ export class PatternSyncService {
     targetRoot: string
   ): Promise<'ok' | 'not_found' | 'network_error'> {
     const destPath = path.join(targetRoot, target.relativePath)
-    try {
-      if (fs.existsSync(destPath) && fs.statSync(destPath).size > 0) {
-        return 'ok' // 本地已就绪且非空，跳过
-      }
-    } catch {
-      // 容忍状态读取异常，继续尝试拉取
+    if (this.isValidLocalTomlFile(destPath, target.category)) {
+      return 'ok' // 本地已就绪且通过 TOML 结构校验，跳过
+    }
+    if (fs.existsSync(destPath)) {
+      console.warn(`[PatternSyncService] 检测到本地损坏/脏特征码缓存，将重新拉取覆盖: ${target.relativePath}`)
+      try { fs.unlinkSync(destPath) } catch {}
     }
 
     const rawPath = `${target.category}/${target.dllType}/${target.hash}.toml`
@@ -157,6 +195,7 @@ export class PatternSyncService {
           this.fetchFromRawSource(
             'ghfast',
             `https://ghfast.top/https://raw.githubusercontent.com/gobaidu2023-lang/steam-monitor/${rawPath}`,
+            target.category,
             signal
           )
       },
@@ -166,6 +205,7 @@ export class PatternSyncService {
           this.fetchFromRawSource(
             'jsdelivr',
             `https://cdn.jsdelivr.net/gh/gobaidu2023-lang/steam-monitor@${target.category}/${target.dllType}/${target.hash}.toml`,
+            target.category,
             signal
           )
       },
@@ -175,6 +215,7 @@ export class PatternSyncService {
           this.fetchFromRawSource(
             'github',
             `https://raw.githubusercontent.com/gobaidu2023-lang/steam-monitor/${rawPath}`,
+            target.category,
             signal
           )
       }
@@ -326,12 +367,8 @@ export class PatternSyncService {
       }
 
       const isReady = (t: PatternTarget) => {
-        try {
-          const p = path.join(activeRoot, t.relativePath)
-          return fs.existsSync(p) && fs.statSync(p).size > 0
-        } catch {
-          return false
-        }
+        const p = path.join(activeRoot, t.relativePath)
+        return this.isValidLocalTomlFile(p, t.category)
       }
 
       // 3. 并发拉取缺失项（落盘写入【活动活根 activeRoot】）
@@ -374,22 +411,16 @@ export class PatternSyncService {
       const clientHash = this.calculateSha256(clientDllPath)
       const uiHash = this.calculateSha256(uiDllPath)
 
-      const checks: string[] = []
+      const checks: Array<{ path: string; category: 'pattern' | 'ipc' }> = []
       if (clientHash) {
-        checks.push(path.join(ostRoot, 'opensteamtool', 'pattern', 'steamclient', `${clientHash}.toml`))
-        checks.push(path.join(ostRoot, 'opensteamtool', 'ipc', 'steamclient', `${clientHash}.toml`))
+        checks.push({ path: path.join(ostRoot, 'opensteamtool', 'pattern', 'steamclient', `${clientHash}.toml`), category: 'pattern' })
+        checks.push({ path: path.join(ostRoot, 'opensteamtool', 'ipc', 'steamclient', `${clientHash}.toml`), category: 'ipc' })
       }
       if (uiHash) {
-        checks.push(path.join(ostRoot, 'opensteamtool', 'pattern', 'steamui', `${uiHash}.toml`))
+        checks.push({ path: path.join(ostRoot, 'opensteamtool', 'pattern', 'steamui', `${uiHash}.toml`), category: 'pattern' })
       }
 
-      const allOk = checks.length > 0 && checks.every(p => {
-        try {
-          return fs.existsSync(p) && fs.statSync(p).size > 0
-        } catch {
-          return false
-        }
-      })
+      const allOk = checks.length > 0 && checks.every(item => this.isValidLocalTomlFile(item.path, item.category))
 
       return {
         name: 'DIAG_TOML_ALIGN',

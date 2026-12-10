@@ -12,6 +12,20 @@ export class CoverPackService {
     private static readonly COVER_SECRET = process.env.TITAN_CLIENT_SECRET || '';
     private static pendingFetches = new Map<string, Promise<boolean>>();
     private static appIdCache = new Map<string, string>();
+    private static serverTimeOffsetSec = 0;
+
+    public static syncServerTimeFromHeader(dateHeader: string | null | undefined): void {
+        if (!dateHeader) return;
+        const serverMs = Date.parse(dateHeader);
+        if (!Number.isFinite(serverMs) || serverMs <= 0) return;
+        const offset = Math.round((serverMs - Date.now()) / 1000);
+        // Only apply offset if drift exceeds 15s (avoid jitter on synced clocks)
+        this.serverTimeOffsetSec = Math.abs(offset) >= 15 ? offset : 0;
+    }
+
+    public static getSignedTimestamp(): number {
+        return Math.floor(Date.now() / 1000) + this.serverTimeOffsetSec;
+    }
 
     public static init() {
         this.coversDir = path.join(Db.getDataRoot(), 'cache', 'covers');
@@ -152,7 +166,7 @@ export class CoverPackService {
 
         const task = (async (): Promise<boolean> => {
             try {
-                const timestamp = Math.floor(Date.now() / 1000);
+                const timestamp = this.getSignedTimestamp();
                 const sign = crypto.createHmac('sha256', this.COVER_SECRET).update(`${normalizedId}:${timestamp}`).digest('hex');
 
                 const masterBase = (process.env.TITAN_NODE_2 || '').replace(/\/$/, '');

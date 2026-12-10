@@ -95,7 +95,8 @@ contextBridge.exposeInMainWorld('electron', {
     switchMode: (target: 'pure' | 'classic') => ipcRenderer.invoke('ost:switch-mode', target),
     launchSteam: () => ipcRenderer.invoke('ost:launch-steam'),
     launchSteamNative: () => ipcRenderer.invoke('ost:launch-steam-native'),
-    scanAntiCheatGames: () => ipcRenderer.invoke('ost:scan-anticheat-games')
+    scanAntiCheatGames: () => ipcRenderer.invoke('ost:scan-anticheat-games'),
+    openMedia: () => ipcRenderer.invoke('ost:open-media')
   },
   invoke: (channel: string, ...args: any[]) => {
     if (!isAllowedInvoke(channel)) {

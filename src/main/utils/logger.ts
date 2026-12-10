@@ -111,6 +111,28 @@ export class Logger {
   }
 
   /**
+   * 脱敏日志中的后端节点域名、密钥串及外部接口地址（通过环境变量注入节点映射或兜底脱敏）
+   */
+  private static sanitize(text: string): string {
+    if (!text) return text
+    let out = text
+    const customHosts = (process.env.TITAN_SANITIZE_HOSTS || '')
+      .split(',')
+      .map(s => s.trim())
+      .filter(Boolean)
+    customHosts.forEach((host, idx) => {
+      const escaped = host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      out = out
+        .replace(new RegExp(`https?:\\/\\/${escaped}(?::\\d+)?(?:\\/[^\\s"'<>\\)\\]]*)?`, 'gi'), `节点${idx + 1}`)
+        .replace(new RegExp(`\\b${escaped}\\b`, 'gi'), `节点${idx + 1}`)
+    })
+    return out
+      .replace(/TITAN-[A-Za-z0-9+/=_-]{12,}/g, '[节点密钥]')
+      .replace(/https?:\/\/(?!127\.0\.0\.1\b|localhost\b)[^\s"'<>)\]]+/gi, '[外部地址已脱敏]')
+      .replace(/\/titan\/[a-zA-Z0-9_.-]+\.php(?:\?[^\s"'<>)\]]*)?/gi, '[接口已脱敏]')
+  }
+
+  /**
    * 核心写入逻辑：同步落盘（appendFileSync），即使毫秒级闪退或强杀也不会丢失关键信息
    */
   private static writeLine(level: string, tag: string, message: string) {
@@ -124,7 +146,8 @@ export class Logger {
       this.checkRotate()
     }
 
-    const line = `[${this.formatTime()}] [${level}] [${tag}] ${message}\n`
+    const safeMsg = this.sanitize(message)
+    const line = `[${this.formatTime()}] [${level}] [${tag}] ${safeMsg}\n`
 
     try {
       fs.appendFileSync(this.logFilePath, line, 'utf-8')
@@ -135,11 +158,11 @@ export class Logger {
     // 同步镜像输出至原生控制台（如有控制台附加）
     if (this.origConsole) {
       if (level === 'ERROR' || level === 'FATAL') {
-        this.origConsole.error(`[${tag}] ${message}`)
+        this.origConsole.error(`[${tag}] ${safeMsg}`)
       } else if (level === 'WARN') {
-        this.origConsole.warn(`[${tag}] ${message}`)
+        this.origConsole.warn(`[${tag}] ${safeMsg}`)
       } else if (!app.isPackaged) {
-        this.origConsole.log(`[${tag}] ${message}`)
+        this.origConsole.log(`[${tag}] ${safeMsg}`)
       }
     }
   }
