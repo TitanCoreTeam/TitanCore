@@ -130,7 +130,8 @@
 
 ## 📄 国家软件版权许可证
 (软件审核已通过国家安全资质审核&卡巴斯基安全检测，作者本人持有对软件所有权，允许使用在非营利性的公益项目当中，遂暂不公开核心代理服务器以及核心代码）（此工具有使用AI内容，请注意内容辨别！）
+
 | 软件著作权证书 | 卡巴斯基检测报告 |
 | :---: | :---: |
 | <img src="https://github.com/user-attachments/assets/db8d487f-15b9-4b8c-9006-b1c24d660dc9" width="320" /> | <img src="https://github.com/user-attachments/assets/1a03d980-d9ba-4e60-84b1-465c0d974078" width="320" /><br><img src="https://github.com/user-attachments/assets/d164f469-1e03-46c1-ba40-ddc797816bbb" width="320" /><br><img src="https://github.com/user-attachments/assets/ed8ab5c0-b0a0-4ca4-8379-bd0ced778b4a" width="320" /> |
-| <img src="https://github.com/user-attachments/assets/f53fc98c-575e-4f70-9379-f82c22ce479b" width="16" /><a data-v-512b21c6="" target="_blank" rel="nofollow" href="https://beian.mps.gov.cn/#/query/webSearch?code=11011502039387" class="police-link">闽公网安备 11011502039387号</a>| <a data-v-512b21c6="" target="_blank" rel="nofollow" href="https://opentip.kaspersky.com/A57633850B4F82F842144B3758D1FC2D2DD71FB15036BAC642AA81BD32004A55/" class="police-link">卡巴斯基哈希报告</a>|
+| <img src="https://github.com/user-attachments/assets/f53fc98c-575e-4f70-9379-f82c22ce479b" width="16" />&nbsp;&nbsp;<a data-v-512b21c6="" target="_blank" rel="nofollow" href="https://beian.mps.gov.cn/#/query/webSearch?code=11011502039387" class="police-link">闽公网安备 11011502039387号</a> | <img src="https://github.com/user-attachments/assets/f9727581-dc53-4946-9da1-e0febf956310" width="16" />&nbsp;&nbsp;<a data-v-512b21c6="" target="_blank" rel="nofollow" href="https://opentip.kaspersky.com/A57633850B4F82F842144B3758D1FC2D2DD71FB15036BAC642AA81BD32004A55/" class="police-link">卡巴斯基哈希报告</a> |
