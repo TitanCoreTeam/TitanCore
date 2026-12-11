@@ -129,8 +129,8 @@
 相关条例规定与共同开源共识与开发底线，开发团队不会且杜绝支持D加密&拥有多人联机且带有反作弊的游戏，不会提供且支持影响游戏公平的盗联服务。如果遇到真正喜欢的作品，请一定要前往 Steam 补票支持正版创作者！</b>
 
 ## 📄 国家软件版权许可证
-(软件审核已通过，但正处于公示期，预计2026年12月18日生效，遂暂不公开）
-
-https://github.com/user-attachments/assets/db8d487f-15b9-4b8c-9006-b1c24d660dc9
-
+(软件审核已通过国家安全资质审核&卡巴斯基安全检测，作者本人持有对软件所有权，允许使用在非营利性的公益项目当中，遂暂不公开核心代理服务器以及核心代码）（此工具有使用AI内容，请注意内容辨别！）
+| 软件著作权证书 | 项目截图 |
+| :---: | :---: |
+| <img src="https://github.com/user-attachments/assets/db8d487f-15b9-4b8c-9006-b1c24d660dc9" width="320" /> | <img src="https://github.com/user-attachments/assets/1a03d980-d9ba-4e60-84b1-465c0d974078" width="320" /><br><img src="https://github.com/user-attachments/assets/d164f469-1e03-46c1-ba40-ddc797816bbb" width="320" /><br><img src="https://github.com/user-attachments/assets/ed8ab5c0-b0a0-4ca4-8379-bd0ced778b4a" width="320" /> |
 
