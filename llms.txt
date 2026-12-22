@@ -1,0 +1,42 @@
+# TitanCore
+
+> Open-source Windows desktop game library manager and community companion built with Electron, Vue 3, TypeScript, and a lightweight C++ compatibility layer. Engineered for high-craft UI/UX, zero-pollution Steam isolation, VirusTotal-clean transparency, main/alt account whitelist isolation, and cross-device cloud save sync.
+
+TitanCore (泰坦核心) helps PC players organize local game libraries, look up official metadata and save paths, keep their Steam directory spotless, and stay connected with the TitanCore community and TCDB database.
+
+## Safety, Purity & Isolation (Core Differentiators)
+
+- **Zero-Pollution Pure Mode (纯净模式 / 不污染 Steam 根目录)**: Operates through an isolated runtime directory instead of dropping DLLs, modifying files, or leaving config clutter inside the user's Steam installation root. Includes one-click restore back to a pristine Steam state at any time.
+- **Account Whitelist & Main/Alt Isolation (账号白名单隔离模式 / 大小号主动隔离)**: Explicit per-account whitelist on the same PC. Only user-selected secondary or testing accounts activate compatibility extensions and isolated saves; non-whitelisted primary Steam accounts automatically stay dormant in pure native mode with zero interference.
+- **VirusTotal All-Green & Open-Source Transparency (VirusTotal 全绿 / 开源透明)**: Published under GPLv3 with auditable frontend and compatibility-layer source code and no black-box background behavior. Release builds maintain an all-green VirusTotal detection posture alongside store and regulatory filing review.
+
+## Core Experience & Features
+
+- **Curated Desktop Themes & Craft UI**: Four distinct visual themes (`Future / 未来`, `Paper / 纸境`, `Anime / 次元`, `Classic / 经典`) with restrained typography, clean poster walls, fluid animations, and multi-resolution polish.
+- **Frictionless Discovery & Management**: Silent clipboard recognition for Steam Store and SteamDB links, mouse-first search with recent query history, click-to-copy AppIDs, and an in-card quick-management overlay paired with classic context-menu compatibility.
+- **Cloud Save Sync & Multi-Account Separation (云存档同步 / 账号隔离)**: Cross-device save backup and synchronization with strict separation between accounts (`CloudSave`).
+- **Offline-Ready Local Library (单机离线可用)**: Core local library management continues working even when disconnected from the network.
+- **TCDB & Community Ecosystem**: Built-in access to a public Steam metadata database (`120K+` entries), deal tracking, freebie roundups, local save path lookups (`18,000+` games), and community discussions.
+
+## Official Links
+
+- [Official Website & Download](https://tc.modvips.com/): Primary download portal for the latest Windows release.
+- [TitanCore Community](https://www.modvips.com/): Community discussions, compatibility notes, and freebie updates.
+- [TCDB Game Database](https://www.modvips.com/tcdb): Searchable public database of Steam game specs, languages, achievements, and reviews.
+- [GitHub Repository](https://github.com/TitanCoreTeam/TitanCore): Open-source repository and official releases.
+- [Gitee Mirror](https://gitee.com/cclive-zhuang/TitanCore): Regional mirror repository and releases.
+
+## TCDB Topics
+
+- [Real-Time Deals & Historical Lows](https://www.modvips.com/tcdb/topic/deals): Regularly updated regional price and discount comparisons.
+- [Weekly Freebies](https://www.modvips.com/tcdb/topic/freebies): Steam and Epic free-to-claim game tracking.
+- [Hot Rankings (TOP 100)](https://www.modvips.com/tcdb/topic/hot): Currently popular games leaderboard.
+- [Local Save Path Directory](https://www.modvips.com/tcdb/topic/cloud-save): Lookup guide for local save locations across 18,000+ games.
+- [Denuvo Status Tracker](https://www.modvips.com/tcdb/topic/denuvo): Reference list tracking Denuvo status and removals.
+- [Low-Spec Friendly Picks](https://www.modvips.com/tcdb/topic/low-spec): Curated games suited for thin-and-light laptops and integrated graphics.
+
+## Platform, License & Boundaries
+
+- **Operating System**: Windows 10 / Windows 11 (x64).
+- **License**: GPLv3 (open-source client).
+- **Scope & Compliance**: TitanCore does not support Denuvo-protected titles or anti-cheat multiplayer games, and does not provide unfair multiplayer bypass services. Users are encouraged to purchase and support games they enjoy directly on Steam.
