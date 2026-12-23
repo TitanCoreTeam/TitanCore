@@ -47,6 +47,19 @@
 
       <!-- 搜索结果实体 -->
       <div v-else class="flex-1 flex flex-col p-8 pt-10 max-w-[1800px] mx-auto w-full" :class="currentTheme === 'minimal' ? 'pb-28' : 'pb-24'">
+        <!-- 配额降级横幅：云端不可用时只展示本地已收录资源 -->
+        <div
+          v-if="searchStore.quotaHit"
+          class="mb-8 flex items-start gap-3 rounded-lg border px-4 py-3 text-sm tc-card-entry"
+          :class="currentTheme === 'paper' ? 'bg-[#fffdf7] border-[#c7d8b8] text-[#6b6251]' : currentTheme === 'anime' ? 'bg-white/85 border-[#ffd6e7] text-[#6e4c5e]' : currentTheme === 'minimal' ? 'bg-white/[0.06] border-white/20 text-[#e0f2fe]' : 'bg-[#0a0a0f] border-yellow-500/40 text-yellow-200/90'"
+        >
+          <span
+            class="shrink-0 font-code text-[11px] tracking-[0.2em] uppercase px-2 py-0.5 rounded border"
+            :class="currentTheme === 'paper' ? 'border-[#c7d8b8] bg-[#eef4e8] text-[#3f5b32]' : currentTheme === 'anime' ? 'border-[#ffd6e7] bg-[#fff0f6] text-[#c2497f]' : currentTheme === 'minimal' ? 'border-white/25 bg-white/10 text-white' : 'border-yellow-500/50 bg-yellow-500/10 text-yellow-300'"
+          >QUOTA</span>
+          <span class="leading-relaxed">{{ t('search.quotaLocalOnly') }}</span>
+        </div>
+
         <!-- 云端矩阵板块 -->
         <section v-if="matrixItems.length > 0" class="space-y-6">
           <div class="flex items-center justify-between border-b pb-4 mb-8" :class="currentTheme === 'paper' ? 'border-[#5a4e38]/15' : 'border-white/10'">

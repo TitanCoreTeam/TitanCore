@@ -77,6 +77,7 @@
     "stockDeploying": "调配中",
     "stockReady": "现货可用",
     "quotaExhausted": "今日查询配额已耗尽，请明日再试或升级网络授权。",
+    "quotaLocalOnly": "云端查询配额已耗尽，以下仅为本地已收录资源。",
     "connLost": "无法建立矩阵链接，请检查本地网络配置后重新发起上行。",
     "invalidQuery": "指令语法无效。请输入至少 2 个字符的名称，或纯数字 Steam AppID。",
     "noSignal": "本地仓库未收录“{kw}”，请尝试输入纯数字 AppID 或 Steam 商店直链。",

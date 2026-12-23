@@ -77,6 +77,7 @@
     "stockDeploying": "Deploying",
     "stockReady": "Available",
     "quotaExhausted": "Daily search limit reached. Try again tomorrow or upgrade.",
+    "quotaLocalOnly": "Cloud search quota is exhausted — showing locally indexed resources only.",
     "connLost": "Lost connection. Check your network and retry.",
     "invalidQuery": "Enter at least 2 characters or a Steam AppID.",
     "noSignal": "No results for \"{kw}\". Try an AppID or store link.",

@@ -77,6 +77,7 @@
     "stockDeploying": "調配中",
     "stockReady": "現貨可用",
     "quotaExhausted": "今日查詢配額已耗盡，請明日再試或升級網路授權。",
+    "quotaLocalOnly": "雲端查詢配額已耗盡，以下僅為本地已收錄資源。",
     "connLost": "無法建立矩陣連線，請檢查本機網路設定後重新發起上行。",
     "invalidQuery": "指令語法無效。請輸入至少 2 個字元的名稱，或純數字 Steam AppID。",
     "noSignal": "本機倉庫未收錄「{kw}」，請嘗試輸入純數字 AppID 或 Steam 商店直連網址。",

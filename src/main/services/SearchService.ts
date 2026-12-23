@@ -4,7 +4,7 @@ import { SecurityService } from './SecurityService'
 import { titanFetch } from '../TitanNet'
 
 export class SearchService {
-  static async globalSearch(keyword: string): Promise<{ success: boolean; data?: any[]; quota?: any; error?: string; msg?: string }> {
+  static async globalSearch(keyword: string): Promise<{ success: boolean; data?: any[]; quota?: any; quotaHit?: boolean; error?: string; msg?: string }> {
     if (!keyword) return { success: false, error: 'KEYWORD_EMPTY' }
     
     const rawKeyword = keyword.trim()
@@ -69,7 +69,10 @@ export class SearchService {
       backendMsg = '未配置网关节点或未登录'
     }
 
-    if (['QUOTA_EXHAUSTED', 'UNAUTHORIZED', 'NETWORK_ERROR'].includes(gatewayError)) {
+    // 配额耗尽只意味着云端不可用，本地库（含已入库资源）仍然可检索，不能在这里中断，
+    // 否则用户会遇到"本地明明有货却搜不出任何结果"。其余硬失败维持原有中断行为。
+    const quotaExhausted = gatewayError === 'QUOTA_EXHAUSTED'
+    if (!quotaExhausted && ['UNAUTHORIZED', 'NETWORK_ERROR'].includes(gatewayError)) {
       return { success: false, error: gatewayError, msg: backendMsg }
     }
 
@@ -194,6 +197,6 @@ export class SearchService {
     })
 
     if (aggregated.length === 0) return { success: false, error: gatewayError || 'RESOURCE_NOT_FOUND', msg: backendMsg }
-    return { success: true, data: aggregated, quota: quotaInfo }
+    return { success: true, data: aggregated, quota: quotaInfo, quotaHit: quotaExhausted }
   }
 }
