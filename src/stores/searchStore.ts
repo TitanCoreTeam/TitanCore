@@ -12,6 +12,8 @@ export const useSearchStore = defineStore('search', () => {
   const hasSearched = ref(false)
   const searchResults = ref<any[]>([])
   const currentError = ref<SearchErrorType>('NONE')
+  // 云端配额耗尽但本地库仍命中时置真：结果照常展示，仅附加降级提示
+  const quotaHit = ref(false)
   const radarRules = ref<{ red: string[]; online: string[]; yellow: string[] }>({ red: [], online: [], yellow: [] })
   const lastKeyword = ref('')
   const autoOpenItem = ref<any>(null)
@@ -52,6 +54,7 @@ export const useSearchStore = defineStore('search', () => {
     isWarping.value = false
     searchResults.value = []
     clearErrorState()
+    quotaHit.value = false
     lastKeyword.value = ''
     autoOpenItem.value = null
     cachedLinks.value = { protocol: {}, direct: {} }
@@ -108,6 +111,7 @@ export const useSearchStore = defineStore('search', () => {
     hasSearched.value = true
     searchResults.value = []
     clearErrorState()
+    quotaHit.value = false
     lastKeyword.value = kw
     autoOpenItem.value = null
 
@@ -120,6 +124,7 @@ export const useSearchStore = defineStore('search', () => {
 
       if (result?.success && Array.isArray(result.data) && result.data.length > 0) {
         telemetryStore.trackSearch(kw, result.data.length)
+        quotaHit.value = result.quotaHit === true
 
         searchResults.value = result.data.map((item: any) => ({
           ...item,
@@ -176,6 +181,7 @@ export const useSearchStore = defineStore('search', () => {
     hasSearched,
     searchResults,
     currentError,
+    quotaHit,
     lastKeyword,
     autoOpenItem,
     cachedLinks,
