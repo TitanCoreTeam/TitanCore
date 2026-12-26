@@ -88,8 +88,29 @@ export class SyncManager {
                 const json = await res.json();
                 const payload = json.data || json;
                 if (payload) {
-                    Db.set('radar_denuvo_rules', payload);
-                    if (payload.search_intent_dict) {
+                    const nextVersion = (typeof payload === 'object' && typeof payload.version === 'string' && payload.version.trim())
+                        ? payload.version.trim()
+                        : crypto.createHash('md5').update(JSON.stringify(payload)).digest('hex').slice(0, 12);
+                    const prev = Db.get<any>('radar_denuvo_rules');
+                    const prevVersion = Db.get<string>('radar_denuvo_rules_version') || (
+                        prev && typeof prev === 'object'
+                            ? (typeof prev.version === 'string' && prev.version.trim()
+                                ? prev.version.trim()
+                                : crypto.createHash('md5').update(JSON.stringify(prev)).digest('hex').slice(0, 12))
+                            : ''
+                    );
+                    const changed = nextVersion !== prevVersion || !prev;
+                    if (changed) {
+                        Db.set('radar_denuvo_rules', payload);
+                        Db.set('radar_denuvo_rules_version', nextVersion);
+                        console.log(`[SYNC] radar rules updated: ${prevVersion || 'none'} -> ${nextVersion}`);
+                        for (const win of BrowserWindow.getAllWindows()) {
+                            if (!win.isDestroyed()) {
+                                win.webContents.send('radar:rules-updated', payload);
+                            }
+                        }
+                    }
+                    if (changed && payload.search_intent_dict) {
                         Db.set('search_intent_dict', payload.search_intent_dict);
                     }
                 }

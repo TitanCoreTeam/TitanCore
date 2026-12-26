@@ -43,7 +43,7 @@ const props = withDefaults(defineProps<{
 })
 
 // --- 模块级静态常量，切断响应式开销与 GC 抖动 ---
-const BUFFER_ROWS = 4
+const BUFFER_ROWS = 2
 const COL_MAP: Record<number, string> = {
   1: 'grid-cols-1', 2: 'grid-cols-2', 3: 'grid-cols-3', 4: 'grid-cols-4',
   5: 'grid-cols-5', 6: 'grid-cols-6', 7: 'grid-cols-7', 8: 'grid-cols-8',

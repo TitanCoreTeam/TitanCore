@@ -2,31 +2,44 @@
 <!-- Sakura 初樱气泡 · 二次元甜心牛奶果冻悬浮舱 (Sakura Jelly Bubble Rail) -->
 <template>
   <aside
-    class="anime-sidebar-rail w-[13.375rem] h-[calc(100%-1.75rem)] my-3.5 ml-3.5 flex flex-col items-center select-none flex-shrink-0 z-40 rounded-[2rem] p-3 relative backdrop-blur-2xl"
+    class="anime-sidebar-rail w-[12.25rem] h-[calc(100%-1.75rem)] my-3.5 ml-3.5 flex flex-col items-center select-none flex-shrink-0 z-40 rounded-[24px] p-3 relative"
     style="
-      background: linear-gradient(180deg, rgba(255, 252, 254, 0.92) 0%, rgba(255, 243, 248, 0.88) 100%);
-      border: 2px solid rgba(255, 255, 255, 0.96);
-      box-shadow: 0 16px 40px -8px rgba(236, 132, 176, 0.22), 0 4px 12px rgba(255, 182, 212, 0.14), inset 0 2px 0 rgba(255, 255, 255, 0.95);
+      background: linear-gradient(180deg, rgba(255, 253, 254, 0.96) 0%, rgba(255, 247, 251, 0.94) 100%);
+      border: 1px solid #f5cde0;
+      box-shadow: 0 10px 28px -10px rgba(232, 132, 176, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.95);
     "
   >
-    <!-- 顶部草莓果冻高光弧线 -->
-    <div class="absolute inset-x-8 top-0 h-[2px] bg-gradient-to-r from-transparent via-[#ff8eb8]/60 to-transparent pointer-events-none"></div>
-
-    <!-- 1. 顶部品牌微标：Q 弹樱花果冻糖果徽章 -->
-    <div class="flex items-center justify-center pb-3 pt-1 flex-shrink-0 cursor-default group" title="TitanCore 初樱气泡版">
+    <!-- 1. 顶部品牌微标：浅樱白瓷小方章 + 扁平白樱花（柔和可爱不抢焦点） -->
+    <div class="pb-3 pt-1 flex-shrink-0 flex items-center justify-center cursor-default" title="TitanCore 初樱版">
       <div
-        class="relative w-11 h-11 rounded-[18px] flex items-center justify-center font-bold text-white text-lg transition-transform duration-300 group-hover:scale-105 active:scale-95"
+        class="w-10 h-10 rounded-[14px] flex items-center justify-center"
         style="
-          background: linear-gradient(135deg, #FF7EB3 0%, #FF94C2 55%, #FFB1D2 100%);
-          box-shadow: 0 6px 16px rgba(255, 126, 179, 0.36), inset 0 2px 1px rgba(255, 255, 255, 0.75);
-          border: 2px solid rgba(255, 255, 255, 0.95);
+          background: linear-gradient(135deg, #fff5f9 0%, #ffe6f0 100%);
+          border: 1px solid #f6cde0;
+          box-shadow: inset 0 1px 0 #ffffff;
         "
       >
-        <span class="tracking-tight drop-shadow-[0_1px_2px_rgba(180,40,95,0.35)]">🌸</span>
+        <svg width="24" height="24" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <g transform="translate(16 16)">
+            <path d="M0 -11.5C3.6 -11.5 5.4 -7.6 3.5 -3.6C2.4 -1.2 1.1 -0.3 0 -0.2C-1.1 -0.3 -2.4 -1.2 -3.5 -3.6C-5.4 -7.6 -3.6 -11.5 0 -11.5Z" fill="#FFFFFF" stroke="#F3C8DC" stroke-width="0.9" />
+            <path d="M0 -11.5C3.6 -11.5 5.4 -7.6 3.5 -3.6C2.4 -1.2 1.1 -0.3 0 -0.2C-1.1 -0.3 -2.4 -1.2 -3.5 -3.6C-5.4 -7.6 -3.6 -11.5 0 -11.5Z" fill="#FFFFFF" stroke="#F3C8DC" stroke-width="0.9" transform="rotate(72)" />
+            <path d="M0 -11.5C3.6 -11.5 5.4 -7.6 3.5 -3.6C2.4 -1.2 1.1 -0.3 0 -0.2C-1.1 -0.3 -2.4 -1.2 -3.5 -3.6C-5.4 -7.6 -3.6 -11.5 0 -11.5Z" fill="#FFFFFF" stroke="#F3C8DC" stroke-width="0.9" transform="rotate(144)" />
+            <path d="M0 -11.5C3.6 -11.5 5.4 -7.6 3.5 -3.6C2.4 -1.2 1.1 -0.3 0 -0.2C-1.1 -0.3 -2.4 -1.2 -3.5 -3.6C-5.4 -7.6 -3.6 -11.5 0 -11.5Z" fill="#FFFFFF" stroke="#F3C8DC" stroke-width="0.9" transform="rotate(216)" />
+            <path d="M0 -11.5C3.6 -11.5 5.4 -7.6 3.5 -3.6C2.4 -1.2 1.1 -0.3 0 -0.2C-1.1 -0.3 -2.4 -1.2 -3.5 -3.6C-5.4 -7.6 -3.6 -11.5 0 -11.5Z" fill="#FFFFFF" stroke="#F3C8DC" stroke-width="0.9" transform="rotate(288)" />
+            <!-- Pale rose center stamens -->
+            <circle cx="0" cy="0" r="2.2" fill="#FDE4EE" />
+            <circle cx="0" cy="0" r="1.0" fill="#F59EC0" />
+            <circle cx="0" cy="-4.2" r="0.65" fill="#F59EC0" opacity="0.8" />
+            <circle cx="0" cy="-4.2" r="0.65" fill="#F59EC0" opacity="0.8" transform="rotate(72)" />
+            <circle cx="0" cy="-4.2" r="0.65" fill="#F59EC0" opacity="0.8" transform="rotate(144)" />
+            <circle cx="0" cy="-4.2" r="0.65" fill="#F59EC0" opacity="0.8" transform="rotate(216)" />
+            <circle cx="0" cy="-4.2" r="0.65" fill="#F59EC0" opacity="0.8" transform="rotate(288)" />
+          </g>
+        </svg>
       </div>
     </div>
 
-    <!-- 2. 7 个导航菜单列表：圆润气泡胶囊 + 果冻回弹手感 -->
+    <!-- 2. 7 个导航菜单列表：统一左对齐 + 低饱和浅樱雾圆角胶囊 + 右侧平衡小点 -->
     <nav class="flex-1 w-full flex flex-col gap-1.5 min-h-0 overflow-y-auto scrollbar-hide py-1 relative z-10">
       <div
         v-for="item in navItems"
@@ -36,54 +49,54 @@
         <button
           type="button"
           @click="goTo(item.id)"
-          class="anime-bubble-btn group relative w-full h-[2.75rem] rounded-[1.375rem] px-4 flex items-center gap-3 cursor-pointer select-none transition-all duration-200 active:scale-[0.94]"
+          class="anime-bubble-btn group relative w-full h-10 rounded-[16px] px-3.5 flex items-center gap-3 cursor-pointer select-none transition-all duration-150 active:scale-[0.97]"
           :class="activeId === item.id 
-            ? 'text-white font-bold' 
-            : 'border border-transparent text-[#63485b] hover:text-[#d63b7c] hover:bg-white/90 hover:border-[#ffd6e7] hover:shadow-[0_4px_12px_rgba(255,150,192,0.16)] font-semibold'"
+            ? 'text-[#cf3475] font-semibold' 
+            : 'border border-transparent text-[#6c4f62] hover:text-[#cf3475] hover:bg-[#fff5f9] hover:border-[#fadbe9] font-medium'"
           :style="activeId === item.id ? {
-            background: 'linear-gradient(135deg, #FF7EB3 0%, #FF94C2 60%, #FFA8CE 100%)',
-            border: '1.5px solid rgba(255, 255, 255, 0.92)',
-            boxShadow: '0 6px 18px -2px rgba(255, 126, 179, 0.38), inset 0 1.5px 1px rgba(255, 255, 255, 0.72)'
+            background: 'linear-gradient(135deg, #fff0f6 0%, #ffe3ef 100%)',
+            border: '1px solid #f6b8d2',
+            boxShadow: '0 3px 10px -2px rgba(244, 128, 178, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.85)'
           } : {}"
         >
-          <!-- 激活项左侧牛奶白小圆点 -->
-          <div 
-            v-if="activeId === item.id" 
-            class="w-2 h-2 rounded-full bg-white shadow-[0_0_6px_rgba(255,255,255,0.9)] flex-shrink-0"
-          ></div>
-
           <!-- 导航图标 -->
           <svg 
-            width="21" 
-            height="21" 
+            width="19" 
+            height="19" 
             fill="currentColor" 
             viewBox="0 0 256 256" 
-            class="flex-shrink-0 transition-transform duration-200"
-            :class="activeId === item.id ? 'text-white scale-105 drop-shadow-[0_1px_2px_rgba(180,40,95,0.28)]' : 'text-[#9e7891] group-hover:text-[#ff7eb3] group-hover:scale-105'"
+            class="flex-shrink-0 transition-colors duration-150"
+            :class="activeId === item.id ? 'text-[#e0528e]' : 'text-[#a6839b] group-hover:text-[#e0528e]'"
           >
             <path :d="item.icon"></path>
           </svg>
 
-          <!-- 圆润柔和字标 (15px 适中字重，告别粗黑压迫感) -->
-          <span class="truncate font-sans tracking-wide leading-none select-none text-[15px]">
+          <!-- 字标 -->
+          <span class="truncate font-sans tracking-wide leading-none select-none text-[14.5px]">
             {{ item.shortLabel }}
           </span>
+
+          <!-- 右侧平衡指示小点（保持左对齐文字零跳动） -->
+          <span
+            v-if="activeId === item.id"
+            class="ml-auto w-1.5 h-1.5 rounded-full bg-[#f472a8] flex-shrink-0"
+          ></span>
         </button>
       </div>
     </nav>
 
-    <!-- 3. 底部看板娘舞台（已移除重复的“在线中”静态胶囊，仅保留看板娘自带互动气泡 + 底部状态丸） -->
+    <!-- 3. 底部看板娘舞台 -->
     <div class="mt-auto pt-2 pb-1 flex-shrink-0 w-full flex flex-col items-center relative z-20">
-      <div class="w-full flex justify-center items-end relative min-h-[clamp(112px,20vh,164px)]">
-        <MascotGirl class="w-[min(10.75rem,21vh)] pointer-events-auto" />
+      <div class="w-full flex justify-center items-end relative min-h-[clamp(108px,19vh,156px)]">
+        <MascotGirl class="w-[min(10.5rem,20vh)] pointer-events-auto" />
       </div>
 
-      <!-- 底部草莓牛奶状态胶囊（移除刺眼蓝光常驻闪烁，仅同步中温和呼吸） -->
+      <!-- 底部柔和白瓷状态丸 -->
       <div 
-        class="flex items-center gap-1.5 mt-1 px-3.5 py-1 rounded-full bg-white/90 border border-[#ffd2e4] shadow-[0_2px_10px_rgba(244,140,184,0.16),inset_0_1px_0_#ffffff] text-[11px] font-bold tracking-wide transition-all duration-300 cursor-default select-none" 
+        class="flex items-center gap-1.5 mt-1 px-3 py-0.5 rounded-full bg-[#fff7fa] border border-[#f5d0e1] text-[11px] font-semibold tracking-wide transition-colors duration-300 cursor-default select-none" 
         :title="statusTooltip"
       >
-        <span class="w-2 h-2 rounded-full transition-colors duration-300" :class="statusDotClass"></span>
+        <span class="w-1.5 h-1.5 rounded-full transition-colors duration-300" :class="statusDotClass"></span>
         <span :class="statusTextClass">{{ statusText }}</span>
       </div>
     </div>

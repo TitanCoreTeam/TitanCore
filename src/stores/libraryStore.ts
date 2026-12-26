@@ -105,7 +105,8 @@ export const useLibraryStore = defineStore('library', () => {
           addTime: r.added_at || Date.now(),
           meta: r.meta,
           path: r.local_path || '',
-          desc: r.meta?.desc || ''
+          desc: r.meta?.desc || '',
+          installed: typeof r.meta?.isDeployed === 'boolean' ? r.meta.isDeployed : true
         }))
       } else {
         items.value = []
@@ -241,9 +242,8 @@ export const useLibraryStore = defineStore('library', () => {
           results.push({ appId, displayName, success: true })
         } else {
           const rawMsg = res?.msg || ''
-          const isQuota = rawMsg.includes('QUOTA') || rawMsg.includes('额度') || rawMsg.includes('配额')
           const err = rawMsg ? t(rawMsg) : t('library.batch.reasonDeployFailed')
-          if (isQuota) {
+          if (isQuotaFailure(rawMsg)) {
             results.push({ appId, displayName, success: false, reason: t('library.batch.reasonQuotaExhausted') })
             for (const remainingId of appIds.slice(i + 1)) {
               const remMeta = metaMap[remainingId] || {}
@@ -264,6 +264,13 @@ export const useLibraryStore = defineStore('library', () => {
     await load()
     await pushCloud()
     return results
+  }
+
+  const isQuotaFailure = (rawMsg: string): boolean => {
+    const upper = String(rawMsg || '').toUpperCase().trim()
+    const head = (upper.split(':')[0] || upper).trim()
+    if (head === 'ERR_RACE_ALL_FAILED') return false
+    return head === '429' || head === 'QUOTA_EXHAUSTED' || upper.includes('QUOTA') || rawMsg.includes('额度') || rawMsg.includes('配额')
   }
 
   const redeployAll = async (
@@ -288,9 +295,8 @@ export const useLibraryStore = defineStore('library', () => {
           results.push({ appId, displayName, success: true })
         } else {
           const rawMsg = res?.msg || ''
-          const isQuota = rawMsg.includes('QUOTA') || rawMsg.includes('额度') || rawMsg.includes('配额')
           const err = rawMsg ? t(rawMsg) : t('library.batch.reasonDeployFailed')
-          if (isQuota) {
+          if (isQuotaFailure(rawMsg)) {
             results.push({ appId, displayName, success: false, reason: t('library.batch.reasonQuotaExhausted') })
             for (const remainingItem of protocols.slice(i + 1)) {
               const remainingAppId = appIdOf(remainingItem)

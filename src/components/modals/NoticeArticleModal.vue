@@ -3,7 +3,7 @@
     <Transition name="notice-modal">
       <div 
         v-if="visible" 
-        class="fixed inset-0 z-[999] flex items-center justify-center p-4 sm:p-6 md:p-8 select-none overflow-hidden backdrop-blur-md"
+        class="fixed inset-0 z-[999] flex items-center justify-center p-4 sm:p-6 md:p-8 select-none overflow-hidden"
         :class="currentTheme === 'paper'
           ? 'bg-[#353024]/30'
           : currentTheme === 'anime' 
@@ -22,8 +22,8 @@
               : currentTheme === 'anime'
               ? 'bg-white/98 border-[#f5cbdc] text-[#1e192b] shadow-[0_24px_60px_rgba(245,203,220,0.4)]'
               : currentTheme === 'minimal'
-                ? 'bg-[#090d16]/96 backdrop-blur-2xl border-[#00f2ff]/30 text-white shadow-[0_0_50px_rgba(0,242,255,0.15)]'
-                : 'bg-[#0b0d14]/96 backdrop-blur-2xl border-white/[0.1] text-white shadow-[0_24px_70px_rgba(0,0,0,0.85)]'
+                ? 'bg-[#090d16]/96 border-[#00f2ff]/30 text-white shadow-[0_0_28px_rgba(0,242,255,0.16)]'
+                : 'bg-[#0b0d14]/96 border-white/[0.1] text-white shadow-[0_16px_36px_rgba(0,0,0,0.78)]'
           ]"
         >
           <!-- 顶部装饰丝线 -->

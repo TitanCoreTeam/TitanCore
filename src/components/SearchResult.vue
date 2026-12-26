@@ -15,33 +15,13 @@
     </div>
 
     <div class="flex-1 overflow-y-auto custom-scrollbar relative z-10 scroll-smooth flex flex-col">
-      <!-- 🟢 重构：吃豆人光球巡航三行动画 (3秒极低开销纯 CSS 硬件加速) -->
-      <div v-if="searchStore.isSearching" class="flex-1 flex flex-col items-center justify-center p-8 min-h-[480px]">
-        <div class="relative w-[340px] h-[160px] flex flex-col justify-between py-2 select-none">
-          <!-- 第一行轨道：从左至右 -->
-          <div class="relative h-6 flex items-center justify-between px-3">
-            <span v-for="d in 7" :key="'r1-'+d" :class="'pac-dot r1-d'+d"></span>
-          </div>
-          <!-- 第二行轨道：从右至左 (反向排列) -->
-          <div class="relative h-6 flex items-center justify-between px-3 flex-row-reverse">
-            <span v-for="d in 7" :key="'r2-'+d" :class="'pac-dot r2-d'+d"></span>
-          </div>
-          <!-- 第三行轨道：从左至右 -->
-          <div class="relative h-6 flex items-center justify-between px-3">
-            <span v-for="d in 7" :key="'r3-'+d" :class="'pac-dot r3-d'+d"></span>
-          </div>
-          <!-- 巡航光球实体 -->
-          <div class="pac-orb"></div>
+      <!-- Hold empty placeholder while searching or warping so NO SIGNAL / results never bleed through the warping overlay -->
+      <div v-if="searchStore.isSearching || searchStore.isWarping" class="flex-1 flex flex-col items-center justify-center p-8 min-h-[480px]">
+        <div v-if="!searchStore.isWarping" class="text-xs font-code tracking-[0.3em] uppercase font-bold" :class="currentTheme === 'paper' ? 'text-[#667b48]' : currentTheme === 'minimal' ? 'text-[#e0f2fe]' : currentTheme === 'anime' ? 'text-[#e05697]' : 'text-[#00f3ff]'">
+          SEARCHING...
         </div>
-        
-        <div class="mt-8 flex flex-col items-center gap-2">
-          <div class="font-code text-xs tracking-[0.3em] uppercase font-bold flex items-center gap-2" :class="currentTheme === 'paper' ? 'text-[#667b48]' : currentTheme === 'minimal' ? 'text-[#e0f2fe]' : 'text-[#00f3ff]'">
-            <span class="inline-block w-2 h-2 rounded-full" :class="currentTheme === 'paper' ? 'bg-[#667b48]' : currentTheme === 'minimal' ? 'bg-[#bae6fd] animate-ping' : 'bg-[#00f3ff] animate-ping'"></span>
-            UPLINKING MATRIX // HARVESTING DATA
-          </div>
-          <div class="text-[11px] font-mono" :class="currentTheme === 'paper' ? 'text-[#6b6251]' : 'text-gray-500'">
-            {{ t('search.deploying') }}
-          </div>
+        <div v-if="!searchStore.isWarping" class="mt-2 text-[11px] font-mono" :class="currentTheme === 'paper' ? 'text-[#6b6251]' : 'text-gray-500'">
+          {{ t('search.deploying') }}
         </div>
       </div>
 
@@ -73,12 +53,11 @@
               v-for="(item, index) in matrixItems" 
               :key="item.id" 
               class="relative group tc-card-entry" 
-              :style="{ animationDelay: `${index * 35}ms` }"
+              :style="{ animationDelay: `${Math.min(index, 10) * 20}ms` }"
             >
-              <div v-if="currentTheme !== 'paper' && currentTheme !== 'minimal'" class="absolute -inset-1 bg-[#00f3ff]/0 rounded-xl blur-lg transition-all duration-300 group-hover:bg-[#00f3ff]/15"></div>
               <div 
                 class="relative z-10 rounded-xl overflow-hidden border transition-all duration-300"
-                :class="currentTheme === 'paper' || currentTheme === 'minimal' ? 'bg-transparent border-transparent shadow-none overflow-visible' : 'backdrop-blur-sm shadow-lg group-hover:-translate-y-1 bg-[#0a0a0f]/90 border-white/[0.06] group-hover:border-[#00f3ff]/50'"
+                :class="currentTheme === 'paper' || currentTheme === 'minimal' ? 'bg-transparent border-transparent shadow-none overflow-visible' : 'shadow-lg group-hover:-translate-y-1 bg-[#0a0a0f]/94 border-white/[0.06] group-hover:border-[#00f3ff]/50'"
               >
                 <component :is="currentTheme === 'paper' ? PaperGameCard : (currentTheme === 'minimal' ? TechGameCard : GameCard)" 
                   :id="item.id" 
@@ -86,7 +65,9 @@
                   :tags="parseTags(item.tags)" 
                   :rating="item.rating || 9.9" 
                   :image="item.cover" 
-                  :type="item.type" 
+                  :type="item.type"
+                  :appType="item.app_type"
+                  :showTypeBadge="true"
                   :isInLibrary="false" 
                   :isInstalled="false" 
                   @action="handleCardAction(item)" 
@@ -97,13 +78,13 @@
               <!-- 库存状态角标：三态精准覆盖 -->
               <div 
                 v-if="item.stock === 'miss' || item.stock === 'dead'" 
-                class="absolute -top-2 -left-2 z-30 px-2 py-0.5 rounded text-[10px] font-bold border shadow" :class="currentTheme === 'paper' ? 'bg-[#ece4d2] text-[#6b6251] border-[#5a4e38]/20' : 'bg-zinc-800/90 text-zinc-400 border-zinc-700'"
+                class="absolute top-[38px] left-3 z-30 px-2 py-0.5 rounded text-[10px] font-bold border shadow pointer-events-none" :class="currentTheme === 'paper' ? 'bg-[#ece4d2] text-[#6b6251] border-[#5a4e38]/20' : 'bg-zinc-900/90 text-zinc-300 border-zinc-600/80'"
               >
                 {{ t('search.stockMiss') }}
               </div>
               <div 
                 v-else-if="item.stock === 'restocking'" 
-                class="absolute -top-2 -left-2 z-30 px-2 py-0.5 rounded text-[10px] font-bold border" :class="currentTheme === 'paper' ? 'bg-[#fbf3df] text-[#7d5619] border-[#e4cca0] shadow-sm' : 'bg-yellow-500/20 text-yellow-300 border-yellow-500/40 shadow-[0_0_10px_rgba(234,179,8,0.2)] animate-pulse'"
+                class="absolute top-[38px] left-3 z-30 px-2 py-0.5 rounded text-[10px] font-bold border pointer-events-none" :class="currentTheme === 'paper' ? 'bg-[#fbf3df] text-[#7d5619] border-[#e4cca0] shadow-sm' : 'bg-amber-950/85 text-amber-200 border-amber-500/50 animate-pulse'"
               >
                 {{ t('search.stockDeploying') }}
               </div>
@@ -123,6 +104,12 @@
                 class="absolute -top-2 -right-2 z-30 w-5 h-5 rounded-full border-2" :class="currentTheme === 'paper' ? 'bg-[#a87628] border-[#fffdf7] shadow-sm' : 'bg-yellow-500 border-[#020204] shadow-[0_0_15px_rgba(234,179,8,0.8)]'" 
                 :title="t('search.dependencyDesc')"
               ></div>
+              <div
+                v-if="searchStore.hasTrainer(item.app_id || item.id)"
+                class="absolute -bottom-2 -right-2 z-30 px-1.5 h-5 rounded-full border flex items-center justify-center text-[10px] font-bold"
+                :class="currentTheme === 'paper' ? 'bg-[#eef4e8] border-[#667b48]/60 text-[#3f5b32] shadow-sm' : currentTheme === 'anime' ? 'bg-pink-50 border-pink-300 text-pink-600 shadow-sm' : 'bg-[#09121a] border-[#00f3ff]/70 text-[#00f3ff] shadow-[0_0_10px_rgba(0,243,255,0.45)]'"
+                :title="t('search.trainerDesc')"
+              >⚡</div>
             </div>
           </div>
         </section>
@@ -151,17 +138,18 @@
               v-for="(item, index) in toolItems" 
               :key="item.id" 
               class="relative group tc-card-entry" 
-              :style="{ animationDelay: `${index * 35}ms` }"
+              :style="{ animationDelay: `${Math.min(index, 10) * 20}ms` }"
             >
-              <div v-if="currentTheme !== 'paper' && currentTheme !== 'minimal'" class="absolute -inset-1 bg-yellow-500/0 rounded-xl blur-lg transition-all duration-300 group-hover:bg-yellow-500/10"></div>
-              <div class="relative z-10 rounded-xl overflow-hidden border transition-all duration-300" :class="currentTheme === 'paper' || currentTheme === 'minimal' ? 'bg-transparent border-transparent shadow-none overflow-visible' : 'backdrop-blur-sm shadow-lg group-hover:-translate-y-1 bg-[#0c0d12]/90 border-white/[0.06] group-hover:border-yellow-500/50'">
+              <div class="relative z-10 rounded-xl overflow-hidden border transition-all duration-300" :class="currentTheme === 'paper' || currentTheme === 'minimal' ? 'bg-transparent border-transparent shadow-none overflow-visible' : 'shadow-lg group-hover:-translate-y-1 bg-[#0c0d12]/94 border-white/[0.06] group-hover:border-yellow-500/50'">
                 <component :is="currentTheme === 'paper' ? PaperGameCard : (currentTheme === 'minimal' ? TechGameCard : GameCard)" 
                   :id="item.id" 
                   :title="item.title" 
                   :tags="parseTags(item.tags)" 
                   :rating="item.rating || 5.0" 
                   :image="item.cover" 
-                  :type="item.type" 
+                  :type="item.type"
+                  :appType="item.app_type"
+                  :showTypeBadge="true"
                   :isInLibrary="false" 
                   :isInstalled="false" 
                   @action="handleCardAction(item)" 
@@ -187,7 +175,7 @@
           </p>
 
           <div class="w-full max-w-xl mb-16 relative group">
-            <div class="relative flex items-center border rounded-full p-1.5 transition-all duration-300" :class="currentTheme === 'paper' ? 'bg-[#fffdf7] border-[#5a4e38]/20 shadow-[0_8px_24px_-10px_rgba(62,54,38,0.12)] group-hover:border-[#667b48]' : currentTheme === 'anime' ? 'bg-white/90 border-[#ffd6e7] shadow-[0_8px_24px_-10px_rgba(255,102,178,0.22)] group-hover:border-[#ff85b3] focus-within:border-[#ff66b2] backdrop-blur-md' : currentTheme === 'minimal' ? 'bg-[#0b101b]/75 border-white/22 shadow-[0_20px_50px_rgba(0,0,0,0.7),inset_0_1px_1px_rgba(255,255,255,0.3)] focus-within:border-white/50 backdrop-blur-3xl' : 'bg-black/90 border-white/20 shadow-[0_0_30px_rgba(0,243,255,0.12)] group-hover:border-[#00f3ff]/60'">
+            <div class="relative flex items-center border rounded-full p-1.5 transition-all duration-300" :class="currentTheme === 'paper' ? 'bg-[#fffdf7] border-[#5a4e38]/20 shadow-[0_8px_24px_-10px_rgba(62,54,38,0.12)] group-hover:border-[#667b48]' : currentTheme === 'anime' ? 'bg-white/95 border-[#ffd6e7] shadow-[0_8px_24px_-10px_rgba(255,102,178,0.22)] group-hover:border-[#ff85b3] focus-within:border-[#ff66b2]' : currentTheme === 'minimal' ? 'bg-[#0b101b]/94 border-white/22 shadow-[0_16px_36px_rgba(0,0,0,0.68),inset_0_1px_1px_rgba(255,255,255,0.3)] focus-within:border-white/50' : 'bg-black/90 border-white/20 shadow-[0_0_24px_rgba(0,243,255,0.12)] group-hover:border-[#00f3ff]/60'">
               <input 
                 v-model="searchQuery" 
                 @keyup.enter.prevent="handleSearchAction" 
@@ -248,6 +236,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useSearchStore } from '../stores/searchStore'
+import { useLibraryStore } from '../stores/libraryStore'
 import { t } from '../i18n'
 import { tcToast } from '../utils/tcToast'
 import GameCard from './GameCard.vue'
@@ -260,6 +249,7 @@ import { useTheme } from '../composables/useTheme'
 const { currentTheme } = useTheme()
 
 const searchStore = useSearchStore()
+const libraryStore = useLibraryStore()
 const searchQuery = ref('')
 const isExiting = ref(false)
 let exitTimer: ReturnType<typeof setTimeout> | null = null
@@ -368,10 +358,13 @@ const onDetailClose = () => {
 
 const onCollect = async (item: any) => {
   try {
-    await window.electron.invoke('sys:toggle-library', item.id, {
+    await libraryStore.toggleItem(item.id, {
       title: item.title || '',
       type: item.type || '',
-      cover: item.cover || ''
+      cover: item.cover || '',
+      ...(item.app_type !== undefined && item.app_type !== null
+        ? { meta_json: JSON.stringify({ app_type: item.app_type }) }
+        : {})
     })
     tcToast(t('search.favOk'), '', 'success')
   } catch (e) {
@@ -446,168 +439,6 @@ onUnmounted(() => {
 }
 
 .tc-pulse-glow {
-  animation: pulse-ambient 6s ease-in-out infinite;
-}
-@keyframes pulse-ambient {
-  0%, 100% { opacity: 0.3; transform: translate(-50%, -50%) scale(1); }
-  50% { opacity: 0.7; transform: translate(-50%, -50%) scale(1.08); }
-}
-
-/* 🟢 吃豆人 3 秒巡航纯 CSS 硬件加速动效 */
-.pac-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 2px;
-  background: rgba(0, 243, 255, 0.35);
-  box-shadow: 0 0 6px rgba(0, 243, 255, 0.2);
-  display: inline-block;
-  transition: opacity 0.15s ease, transform 0.15s ease;
-}
-
-/* 第一行吃豆点延迟消失 */
-.r1-d1 { animation: dotFade1 3s infinite; animation-delay: 0.05s; }
-.r1-d2 { animation: dotFade1 3s infinite; animation-delay: 0.15s; }
-.r1-d3 { animation: dotFade1 3s infinite; animation-delay: 0.28s; }
-.r1-d4 { animation: dotFade1 3s infinite; animation-delay: 0.42s; }
-.r1-d5 { animation: dotFade1 3s infinite; animation-delay: 0.58s; }
-.r1-d6 { animation: dotFade1 3s infinite; animation-delay: 0.72s; }
-.r1-d7 { animation: dotFade1 3s infinite; animation-delay: 0.88s; }
-
-/* 第二行吃豆点延迟消失 */
-.r2-d1 { animation: dotFade2 3s infinite; animation-delay: 1.05s; }
-.r2-d2 { animation: dotFade2 3s infinite; animation-delay: 1.18s; }
-.r2-d3 { animation: dotFade2 3s infinite; animation-delay: 1.32s; }
-.r2-d4 { animation: dotFade2 3s infinite; animation-delay: 1.48s; }
-.r2-d5 { animation: dotFade2 3s infinite; animation-delay: 1.62s; }
-.r2-d6 { animation: dotFade2 3s infinite; animation-delay: 1.76s; }
-.r2-d7 { animation: dotFade2 3s infinite; animation-delay: 1.90s; }
-
-/* 第三行吃豆点延迟消失 */
-.r3-d1 { animation: dotFade3 3s infinite; animation-delay: 2.05s; }
-.r3-d2 { animation: dotFade3 3s infinite; animation-delay: 2.18s; }
-.r3-d3 { animation: dotFade3 3s infinite; animation-delay: 2.32s; }
-.r3-d4 { animation: dotFade3 3s infinite; animation-delay: 2.48s; }
-.r3-d5 { animation: dotFade3 3s infinite; animation-delay: 2.62s; }
-.r3-d6 { animation: dotFade3 3s infinite; animation-delay: 2.76s; }
-.r3-d7 { animation: dotFade3 3s infinite; animation-delay: 2.90s; }
-
-@keyframes dotFade1 {
-  0% { opacity: 1; transform: scale(1); }
-  28% { opacity: 0; transform: scale(0); }
-  98% { opacity: 0; }
-  100% { opacity: 1; transform: scale(1); }
-}
-@keyframes dotFade2 {
-  0%, 33% { opacity: 1; transform: scale(1); }
-  62% { opacity: 0; transform: scale(0); }
-  98% { opacity: 0; }
-  100% { opacity: 1; transform: scale(1); }
-}
-@keyframes dotFade3 {
-  0%, 66% { opacity: 1; transform: scale(1); }
-  94% { opacity: 0; transform: scale(0); }
-  98% { opacity: 0; }
-  100% { opacity: 1; transform: scale(1); }
-}
-
-.pac-orb {
-  position: absolute;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: #00f3ff;
-  box-shadow: 0 0 15px #00f3ff, 0 0 30px rgba(0, 243, 255, 0.8);
-  animation: pacOrbTrack 3s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-  pointer-events: none;
-}
-
-@keyframes pacOrbTrack {
-  0% {
-    top: 13px;
-    left: 12px;
-    transform: translate(-50%, -50%) scale(1);
-  }
-  30% {
-    top: 13px;
-    left: 328px;
-    transform: translate(-50%, -50%) scale(1.25);
-  }
-  33% {
-    top: 80px;
-    left: 328px;
-    transform: translate(-50%, -50%) scale(1.25);
-  }
-  63% {
-    top: 80px;
-    left: 12px;
-    transform: translate(-50%, -50%) scale(1.5);
-  }
-  66% {
-    top: 147px;
-    left: 12px;
-    transform: translate(-50%, -50%) scale(1.5);
-  }
-  96% {
-    top: 147px;
-    left: 328px;
-    transform: translate(-50%, -50%) scale(1.85);
-    box-shadow: 0 0 25px #00f3ff, 0 0 50px #00f3ff;
-  }
-  100% {
-    top: 147px;
-    left: 328px;
-    transform: translate(-50%, -50%) scale(2.2);
-    opacity: 0;
-  }
-}
-.is-paper .pac-dot {
-  background: rgba(102, 123, 72, 0.34);
-  box-shadow: none;
-}
-
-.is-paper .pac-orb {
-  background: #667b48;
-  box-shadow: 0 2px 8px rgba(102, 123, 72, 0.32);
-  animation: pacOrbTrackPaper 3s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-}
-
-@keyframes pacOrbTrackPaper {
-  0% {
-    top: 13px;
-    left: 12px;
-    transform: translate(-50%, -50%) scale(1);
-  }
-  30% {
-    top: 13px;
-    left: 328px;
-    transform: translate(-50%, -50%) scale(1.25);
-  }
-  33% {
-    top: 80px;
-    left: 328px;
-    transform: translate(-50%, -50%) scale(1.25);
-  }
-  63% {
-    top: 80px;
-    left: 12px;
-    transform: translate(-50%, -50%) scale(1.5);
-  }
-  66% {
-    top: 147px;
-    left: 12px;
-    transform: translate(-50%, -50%) scale(1.5);
-  }
-  96% {
-    top: 147px;
-    left: 328px;
-    transform: translate(-50%, -50%) scale(1.85);
-    box-shadow: 0 3px 10px rgba(102, 123, 72, 0.38);
-  }
-  100% {
-    top: 147px;
-    left: 328px;
-    transform: translate(-50%, -50%) scale(2.2);
-    opacity: 0;
-  }
+  opacity: 0.55;
 }
 </style>

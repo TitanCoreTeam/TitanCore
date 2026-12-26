@@ -24,6 +24,7 @@ export const Easings = {
 
 interface TweenItem {
   target: Record<string, number>
+  rawTarget: object
   props: Record<string, number>
   from: Record<string, number>
   duration: number
@@ -36,21 +37,22 @@ export class TweenManager {
   private items: TweenItem[] = []
 
   to(
-    target: Record<string, number>,
+    target: object,
     props: Record<string, number>,
     duration: number,
     ease: EaseFn = Easings.easeOutCubic,
     onComplete?: () => void
   ): void {
     // 防御：拒绝空目标/已销毁目标入列；警告打印便于抓捕根因（批次四 + 批次十二补充 destroyed 层）
-    const tweenTarget = target as unknown as { destroyed?: boolean } | null
+    const tweenTarget = target as { destroyed?: boolean } | null
     if (!tweenTarget || tweenTarget.destroyed === true) {
       console.warn('[badab tween] 空目标/已销毁补间被丢弃(to)', props)
       return
     }
+    const numericTarget = target as Record<string, number>
     const from: Record<string, number> = {}
-    for (const k in props) from[k] = target[k]
-    this.items.push({ target, props, from, duration: Math.max(0.01, duration), elapsed: 0, ease, onComplete })
+    for (const k in props) from[k] = numericTarget[k]
+    this.items.push({ target: numericTarget, rawTarget: target, props, from, duration: Math.max(0.01, duration), elapsed: 0, ease, onComplete })
   }
 
   update(dt: number): void {
@@ -86,9 +88,9 @@ export class TweenManager {
 
   /** R50: 按目标精确清除在飞补间。拖拽接管视图前必调——否则旧补间会把视图逐帧写回入队时的旧绝对坐标，
    *  视图被钉在原地形成"尸体卡"（状态已走、视图不归 relink 管，重启才清）。 */
-  killByTarget(target: Record<string, number>): void {
+  killByTarget(target: object): void {
     for (let i = this.items.length - 1; i >= 0; i--) {
-      if (this.items[i].target === target) this.items.splice(i, 1)
+      if (this.items[i].rawTarget === target) this.items.splice(i, 1)
     }
   }
 }

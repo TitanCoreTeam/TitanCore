@@ -1,6 +1,6 @@
 // 文件名: src/components/Sidebar.vue
 <template>
-  <aside class="w-[280px] h-full bg-black/80 backdrop-blur-md border-r border-white/5 flex flex-col px-5 py-6 z-50 transition-all duration-300 select-none contain-layout flex-shrink-0">
+  <aside class="w-[280px] h-full bg-[#06070a]/95 border-r border-white/5 flex flex-col px-5 py-6 z-50 transition-all duration-300 select-none contain-layout flex-shrink-0">
 
     <div class="mb-6 px-2 flex items-center gap-4 group flex-shrink-0 cursor-default relative z-10">
       <div class="relative">

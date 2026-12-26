@@ -36,15 +36,82 @@ export interface SteamAccountDetail {
 }
 
 export type DeleteSaveScope = 'cloud' | 'local' | 'both'
+export type SaveSourceId =
+  | 'cr'
+  | 'gse'
+  | 'goldberg'
+  | 'rune'
+  | 'codex'
+  | 'codex_appdata'
+  | 'onlinefix'
+  | 'empress'
+  | 'empress_public'
+  | 'sse'
+  | 'tenoke'
+  | 'flt'
 
+interface PatchSourceSpec {
+  id: Exclude<SaveSourceId, 'cr'>
+  label: string
+  baseDir: string
+  nestedAccountDir?: boolean
+}
+
+const VALID_SAVE_SOURCES = new Set<SaveSourceId>([
+  'cr',
+  'gse',
+  'goldberg',
+  'rune',
+  'codex',
+  'codex_appdata',
+  'onlinefix',
+  'empress',
+  'empress_public',
+  'sse',
+  'tenoke',
+  'flt'
+])
+
+const TC_ENVELOPE_META_NAME = '.tc_save_meta.json'
 const STEAMID64_BASE = 76561197960265728n
 const CR_META_EXACT_NAMES = new Set([
   'cn.dat',
   'meta.json',
+  TC_ENVELOPE_META_NAME,
   'file_tokens.dat',
   'root_tokens.dat',
   'root_token.dat'
 ])
+
+const PATCH_META_EXACT_NAMES = new Set([
+  'playtime.txt',
+  'achievements.ini',
+  'achievements.json',
+  'leaderboards.ini',
+  'stats.ini',
+  'steam_appid.txt',
+  'dlc.txt',
+  'account_name.txt',
+  'language.txt',
+  'listen_port.txt',
+  'user_steam_id.txt',
+  'disable_overlay.txt',
+  'configs.app.ini',
+  'configs.user.ini',
+  'configs.main.ini',
+  'configs.overlay.ini',
+  'coldclientloader.ini',
+  'meta.json',
+  TC_ENVELOPE_META_NAME
+])
+
+const PATCH_IGNORED_DIR_NAMES = new Set([
+  'steam_settings',
+  'stats',
+  'inventory'
+])
+
+const FALLBACK_PATCH_STEAM_ID = '999999'
 
 export class CloudSaveService {
 
@@ -450,6 +517,385 @@ export class CloudSaveService {
     return false
   }
 
+  private static isTcGeneratedMeta(metaPath: string): boolean {
+    if (!metaPath || !fs.existsSync(metaPath)) return false
+    try {
+      const parsed = JSON.parse(fs.readFileSync(metaPath, 'utf-8'))
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false
+      return (
+        typeof parsed.app_id === 'string' &&
+        typeof parsed.packaged_at === 'string' &&
+        (typeof parsed.source_path === 'string' || typeof parsed.steam_id === 'string')
+      )
+    } catch {
+      return false
+    }
+  }
+
+  private static readExtractArchiveMeta(outerDir: string, contentDir: string): Record<string, any> {
+    const envelopeCandidates = [
+      path.join(outerDir, TC_ENVELOPE_META_NAME),
+      path.join(contentDir, TC_ENVELOPE_META_NAME)
+    ]
+    for (const candidate of envelopeCandidates) {
+      if (!fs.existsSync(candidate)) continue
+      try {
+        const parsed = JSON.parse(fs.readFileSync(candidate, 'utf-8'))
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return parsed
+        }
+      } catch {}
+    }
+
+    const legacyCandidates = [
+      path.join(outerDir, 'meta.json'),
+      path.join(contentDir, 'meta.json')
+    ]
+    for (const candidate of legacyCandidates) {
+      if (!this.isTcGeneratedMeta(candidate)) continue
+      try {
+        const parsed = JSON.parse(fs.readFileSync(candidate, 'utf-8'))
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return parsed
+        }
+      } catch {}
+    }
+    return {}
+  }
+
+  // 跨自用账号还原（U1 -> U2）时，仅将路径中精确匹配源账号 ID 的目录段重映射为目标账号 ID
+  private static remapExtractedAccountSegments(
+    extractRoot: string,
+    sourceAccountId: string,
+    targetAccountId: string
+  ): void {
+    const src3 = this.normalizeAccountId(sourceAccountId)
+    const dst3 = this.normalizeAccountId(targetAccountId)
+    if (!src3 || !dst3 || src3 === dst3 || !fs.existsSync(extractRoot)) return
+
+    const src64 = this.toSteamId64(src3)
+    const dst64 = this.toSteamId64(dst3)
+
+    const remapSegment = (seg: string): string => {
+      if (seg === src3) return dst3
+      if (src64 && dst64 && seg === src64) return dst64
+      return seg
+    }
+
+    const remapRelPath = (relPath: string): string => {
+      if (!relPath) return relPath
+      const sep = relPath.includes('\\') && !relPath.includes('/') ? '\\' : '/'
+      return relPath
+        .split(/[\\/]/)
+        .map(remapSegment)
+        .join(sep)
+    }
+
+    // 1. 递归自底向上重命名匹配的账号目录段
+    const renameDirsBottomUp = (dir: string): void => {
+      const entries = fs.readdirSync(dir, { withFileTypes: true })
+      for (const entry of entries) {
+        if (!entry.isDirectory()) continue
+        const childPath = path.join(dir, entry.name)
+        renameDirsBottomUp(childPath)
+        const nextName = remapSegment(entry.name)
+        if (nextName === entry.name) continue
+        const targetPath = path.join(dir, nextName)
+        if (!fs.existsSync(targetPath)) {
+          fs.renameSync(childPath, targetPath)
+        } else {
+          fs.cpSync(childPath, targetPath, { recursive: true, force: true })
+          fs.rmSync(childPath, { recursive: true, force: true })
+        }
+      }
+    }
+    try {
+      renameDirsBottomUp(extractRoot)
+    } catch (e) {
+      console.warn('[CloudSaveService] 跨账号目录段重映射失败:', e)
+    }
+
+    // 2. 同步修正 CR 根目录清单与状态索引里的相对路径键名
+    try {
+      const rootEntries = fs.readdirSync(extractRoot, { withFileTypes: true })
+      for (const entry of rootEntries) {
+        if (!entry.isFile()) continue
+        const lower = entry.name.toLowerCase()
+        const fullPath = path.join(extractRoot, entry.name)
+
+        if (/^manifest(?:\.\d+)?\.cloudredirect$/i.test(lower)) {
+          try {
+            const parsed = JSON.parse(fs.readFileSync(fullPath, 'utf-8'))
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              const remapped: Record<string, any> = {}
+              for (const [k, v] of Object.entries(parsed)) {
+                remapped[remapRelPath(k)] = v
+              }
+              fs.writeFileSync(fullPath, JSON.stringify(remapped), 'utf-8')
+            }
+          } catch {}
+        } else if (lower === 'state.cloudredirect') {
+          try {
+            const state = JSON.parse(fs.readFileSync(fullPath, 'utf-8'))
+            if (state && state.files && typeof state.files === 'object' && !Array.isArray(state.files)) {
+              const remappedFiles: Record<string, any> = {}
+              for (const [k, v] of Object.entries(state.files)) {
+                remappedFiles[remapRelPath(k)] = v
+              }
+              state.files = remappedFiles
+              fs.writeFileSync(fullPath, JSON.stringify(state, null, 2), 'utf-8')
+            }
+          } catch {}
+        } else if (lower === 'file_tokens.cloudredirect') {
+          try {
+            const raw = fs.readFileSync(fullPath, 'utf-8')
+            const lines = raw.split(/\r?\n/).map(line => {
+              if (!line.trim()) return line
+              const tabIdx = line.indexOf('\t')
+              if (tabIdx <= 0) return remapRelPath(line)
+              return remapRelPath(line.slice(0, tabIdx)) + line.slice(tabIdx)
+            })
+            fs.writeFileSync(fullPath, lines.join('\n'), 'utf-8')
+          } catch {}
+        }
+      }
+    } catch (e) {
+      console.warn('[CloudSaveService] 跨账号元数据重映射失败:', e)
+    }
+  }
+
+  // ================= 补丁/模拟器存档源注册与识别 =================
+  private static getPatchSourceSpecs(): PatchSourceSpec[] {
+    if (process.platform !== 'win32') return []
+    const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming')
+    const publicDocs = path.join(process.env.PUBLIC || 'C:\\Users\\Public', 'Documents')
+    return [
+      { id: 'gse', label: 'GSE', baseDir: path.join(appData, 'GSE Saves') },
+      { id: 'goldberg', label: 'Goldberg', baseDir: path.join(appData, 'Goldberg SteamEmu Saves') },
+      { id: 'rune', label: 'RUNE', baseDir: path.join(publicDocs, 'Steam', 'RUNE') },
+      { id: 'codex', label: 'CODEX', baseDir: path.join(publicDocs, 'Steam', 'CODEX') },
+      { id: 'codex_appdata', label: 'CODEX', baseDir: path.join(appData, 'Steam', 'CODEX') },
+      { id: 'onlinefix', label: 'OnlineFix', baseDir: path.join(publicDocs, 'OnlineFix') },
+      { id: 'empress', label: 'EMPRESS', baseDir: path.join(appData, 'EMPRESS') },
+      { id: 'empress_public', label: 'EMPRESS', baseDir: path.join(publicDocs, 'EMPRESS') },
+      { id: 'sse', label: 'SSE', baseDir: path.join(appData, 'SmartSteamEmu') },
+      { id: 'tenoke', label: 'TENOKE', baseDir: path.join(publicDocs, 'Steam', 'TENOKE') },
+      { id: 'flt', label: 'FLT', baseDir: path.join(appData, 'FLT'), nestedAccountDir: true }
+    ]
+  }
+
+  private static parseSaveSource(raw: unknown): SaveSourceId {
+    const val = String(raw ?? '').trim().toLowerCase() as SaveSourceId
+    return VALID_SAVE_SOURCES.has(val) ? val : 'cr'
+  }
+
+  private static inspectPatchSaveDir(dirPath: string): { hasSave: boolean; latestMtimeMs: number } {
+    if (!dirPath || !fs.existsSync(dirPath)) return { hasSave: false, latestMtimeMs: 0 }
+    let hasSave = false
+    let latestMtimeMs = 0
+
+    const walk = (curDir: string, depth: number): void => {
+      const entries = this.withRetrySync(() => fs.readdirSync(curDir, { withFileTypes: true }))
+      for (const entry of entries) {
+        const nameLower = entry.name.toLowerCase()
+        const fullPath = path.join(curDir, entry.name)
+        if (entry.isDirectory()) {
+          if (depth === 0 && PATCH_IGNORED_DIR_NAMES.has(nameLower)) continue
+          walk(fullPath, depth + 1)
+        } else if (entry.isFile()) {
+          if (nameLower.endsWith('.cloudredirect') || PATCH_META_EXACT_NAMES.has(nameLower)) continue
+          try {
+            const st = fs.statSync(fullPath)
+            if (st.size <= 0) continue
+            hasSave = true
+            if (st.mtimeMs > latestMtimeMs) latestMtimeMs = st.mtimeMs
+          } catch {}
+        }
+      }
+    }
+
+    try {
+      walk(dirPath, 0)
+    } catch {
+      return { hasSave: false, latestMtimeMs: 0 }
+    }
+    return { hasSave, latestMtimeMs }
+  }
+
+  private static getCrSaveLatestMtimeMs(dirPath: string): number {
+    if (!dirPath || !fs.existsSync(dirPath)) return 0
+    let latestMtimeMs = 0
+
+    const walk = (curDir: string): void => {
+      const entries = this.withRetrySync(() => fs.readdirSync(curDir, { withFileTypes: true }))
+      for (const entry of entries) {
+        const nameLower = entry.name.toLowerCase()
+        const fullPath = path.join(curDir, entry.name)
+        if (entry.isDirectory()) {
+          walk(fullPath)
+        } else if (entry.isFile()) {
+          if (nameLower.endsWith('.cloudredirect') || CR_META_EXACT_NAMES.has(nameLower)) continue
+          try {
+            const st = fs.statSync(fullPath)
+            if (st.mtimeMs > latestMtimeMs) latestMtimeMs = st.mtimeMs
+          } catch {}
+        }
+      }
+    }
+
+    try {
+      walk(dirPath)
+    } catch {
+      return 0
+    }
+    return latestMtimeMs
+  }
+
+  private static resolvePatchRestoreDir(
+    source: Exclude<SaveSourceId, 'cr'>,
+    appId: string,
+    sourceSubpath?: string
+  ): string {
+    const appStr = String(appId ?? '').trim()
+    if (!/^\d+$/.test(appStr)) {
+      throw new Error(`ERR_INVALID_ACCOUNT_OR_APP_ID: invalid appId (${appId})`)
+    }
+    const spec = this.getPatchSourceSpecs().find(s => s.id === source)
+    if (!spec) {
+      throw new Error(`ERR_INVALID_SAVE_SOURCE: ${source}`)
+    }
+    if (spec.nestedAccountDir) {
+      let sub = typeof sourceSubpath === 'string' && /^\d+$/.test(sourceSubpath.trim())
+        ? sourceSubpath.trim()
+        : ''
+      if (!sub && fs.existsSync(spec.baseDir)) {
+        try {
+          const accDir = fs.readdirSync(spec.baseDir, { withFileTypes: true })
+            .find(e => e.isDirectory() && /^\d+$/.test(e.name))
+          if (accDir) sub = accDir.name
+        } catch {}
+      }
+      if (!sub) sub = '76561197960285355'
+      return path.join(spec.baseDir, sub, appStr)
+    }
+    return path.join(spec.baseDir, appStr)
+  }
+
+  private static resolveLocalSaveTarget(
+    steamPath: string | null | undefined,
+    accountId: string,
+    appId: string,
+    preferredSource?: SaveSourceId
+  ): { saveDir: string; saveSource: SaveSourceId; saveSourceLabel: string; sourceSubpath?: string } | null {
+    const appStr = String(appId ?? '').trim()
+    if (!/^\d+$/.test(appStr)) return null
+
+    const candidates: Array<{
+      saveDir: string
+      saveSource: SaveSourceId
+      saveSourceLabel: string
+      sourceSubpath?: string
+      latestMtimeMs: number
+    }> = []
+
+    const normAcc = this.normalizeAccountId(accountId) || ''
+    if (normAcc) {
+      const crDir = this.resolveExistingSaveDir(steamPath, normAcc, appStr)
+      if (crDir && this.checkHasActualSave(crDir)) {
+        candidates.push({
+          saveDir: crDir,
+          saveSource: 'cr',
+          saveSourceLabel: 'CR',
+          latestMtimeMs: this.getCrSaveLatestMtimeMs(crDir)
+        })
+      }
+    }
+
+    for (const spec of this.getPatchSourceSpecs()) {
+      if (!fs.existsSync(spec.baseDir)) continue
+      if (spec.nestedAccountDir) {
+        try {
+          const accEntries = fs.readdirSync(spec.baseDir, { withFileTypes: true })
+          for (const accEntry of accEntries) {
+            if (!accEntry.isDirectory() || !/^\d+$/.test(accEntry.name)) continue
+            const candidate = path.join(spec.baseDir, accEntry.name, appStr)
+            if (!fs.existsSync(candidate)) continue
+            const info = this.inspectPatchSaveDir(candidate)
+            if (info.hasSave) {
+              candidates.push({
+                saveDir: candidate,
+                saveSource: spec.id,
+                saveSourceLabel: spec.label,
+                sourceSubpath: accEntry.name,
+                latestMtimeMs: info.latestMtimeMs
+              })
+            }
+          }
+        } catch {}
+      } else {
+        const candidate = path.join(spec.baseDir, appStr)
+        if (!fs.existsSync(candidate)) continue
+        const info = this.inspectPatchSaveDir(candidate)
+        if (info.hasSave) {
+          candidates.push({
+            saveDir: candidate,
+            saveSource: spec.id,
+            saveSourceLabel: spec.label,
+            latestMtimeMs: info.latestMtimeMs
+          })
+        }
+      }
+    }
+
+    if (candidates.length === 0) return null
+
+    if (preferredSource) {
+      const exact = candidates
+        .filter(c => c.saveSource === preferredSource)
+        .sort((a, b) => b.latestMtimeMs - a.latestMtimeMs)[0]
+      if (exact) {
+        return {
+          saveDir: exact.saveDir,
+          saveSource: exact.saveSource,
+          saveSourceLabel: exact.saveSourceLabel,
+          sourceSubpath: exact.sourceSubpath
+        }
+      }
+    }
+
+    candidates.sort((a, b) => {
+      if (b.latestMtimeMs !== a.latestMtimeMs) return b.latestMtimeMs - a.latestMtimeMs
+      if (a.saveSource === 'cr' && b.saveSource !== 'cr') return -1
+      if (b.saveSource === 'cr' && a.saveSource !== 'cr') return 1
+      return 0
+    })
+
+    const best = candidates[0]
+    return {
+      saveDir: best.saveDir,
+      saveSource: best.saveSource,
+      saveSourceLabel: best.saveSourceLabel,
+      sourceSubpath: best.sourceSubpath
+    }
+  }
+
+  private static findGameNameInDb(appId: string): string | null {
+    const resourceId = `steam_gate_${appId}`
+    const queries: Array<{ sql: string; params: string[] }> = [
+      { sql: 'SELECT title FROM user_library WHERE resource_id = ? LIMIT 1', params: [resourceId] },
+      { sql: 'SELECT title FROM titan_resources_v2 WHERE id = ? LIMIT 1', params: [resourceId] },
+      { sql: 'SELECT title FROM titan_resources WHERE id = ? LIMIT 1', params: [resourceId] }
+    ]
+    for (const q of queries) {
+      try {
+        const rows = Db.query<{ title?: string }>(q.sql, q.params)
+        const title = rows?.[0]?.title?.trim()
+        if (title) return title
+      } catch {}
+    }
+    return null
+  }
+
   // 检查目标目录下是否存在实质存档文件（排除纯元数据文件及空壳目录干扰）
   private static checkHasActualSave(savePath: string): boolean {
     if (!savePath || !fs.existsSync(savePath)) return false
@@ -634,6 +1080,7 @@ export class CloudSaveService {
     if (!fs.existsSync(tomlPath)) return true
     try {
       const content = fs.readFileSync(tomlPath, 'utf-8')
+      if (!ModeSwitchService.isTomlContentHealthy(content)) return true
       const cloudSection = content.match(/\[cloud\][^\[]*/i)
       if (!cloudSection) return true
       const enabledMatch = cloudSection[0].match(/enabled\s*=\s*(true|false)/i)
@@ -645,32 +1092,7 @@ export class CloudSaveService {
 
   public static setTomlCloudEnabled(steamPath: string, enabled: boolean): boolean {
     const tomlPath = ModeSwitchService.getActiveTomlPath(steamPath)
-    if (!fs.existsSync(tomlPath)) return false
-
-    try {
-      let content = fs.readFileSync(tomlPath, 'utf-8')
-      const cloudSectionRegex = /(\[cloud\][\s\S]*?)(?=\n\[|$)/i
-
-      if (cloudSectionRegex.test(content)) {
-        content = content.replace(cloudSectionRegex, (section) => {
-          if (/enabled\s*=\s*(true|false)/i.test(section)) {
-            return section.replace(/enabled\s*=\s*(true|false)/i, `enabled = ${enabled}`)
-          } else {
-            return `${section.trimEnd()}\nenabled = ${enabled}\n`
-          }
-        })
-      } else {
-        content = `${content.trimEnd()}\n\n[cloud]\nenabled = ${enabled}\n`
-      }
-
-      const tmpPath = tomlPath + '.tmp'
-      fs.writeFileSync(tmpPath, content, 'utf-8')
-      fs.renameSync(tmpPath, tomlPath)
-      return true
-    } catch (e) {
-      console.error('[CloudSaveService] 写入 opensteamtool.toml 失败:', e)
-      return false
-    }
+    return ModeSwitchService.setTomlKey(tomlPath, 'cloud', 'enabled', enabled ? 'true' : 'false')
   }
 
   // ================= Lua 账号闸门层：读写与清理 titan_account_gate.lua =================
@@ -680,11 +1102,17 @@ export class CloudSaveService {
 
     try {
       const content = fs.readFileSync(luaPath, 'utf-8')
+      if (/^\s*--\s*Gate Disabled\b/im.test(content)) {
+        return { enabled: false, ids: [] }
+      }
       const ids: string[] = []
       const idRegex = /"(\d{17,18})"/g
       let m: RegExpExecArray | null
       while ((m = idRegex.exec(content)) !== null) {
         ids.push(m[1])
+      }
+      if (ids.length === 0) {
+        return { enabled: false, ids: [] }
       }
       return { enabled: true, ids }
     } catch {
@@ -839,6 +1267,7 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
         prefetchedCloudData = cloudData
         if (cloudData?.data?.apps && Array.isArray(cloudData.data.apps)) {
           for (const item of cloudData.data.apps) {
+            if (String(item.steam_id ?? '').trim() === FALLBACK_PATCH_STEAM_ID) continue
             addAccount(item.steam_id)
           }
         }
@@ -869,29 +1298,95 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
   // ================= 本地链：存档扫描（TC ost 目录直扫 + 单次遍历 + 库路径缓存） =================
   static async scanSaves(accountId: string): Promise<{ items: any[] }> {
     const aliases = this.getAccountFolderAliases(accountId)
-    if (aliases.length === 0) return { items: [] }
-
     const steamPath = await this.resolveSteamPath()
     const crRoots = this.getCrRootCandidates(steamPath)
-    if (crRoots.length === 0) return { items: [] }
 
-    const foundApps = new Map<string, { accFolder: string; savePath: string; crRoot: string }>()
-    for (const crRoot of crRoots) {
-      for (const accFolder of aliases) {
-        const accountDir = path.join(crRoot, 'cloud_redirect', 'storage', accFolder)
-        if (!fs.existsSync(accountDir)) continue
-        try {
-          const entries = await this.withRetry(() => fs.readdirSync(accountDir, { withFileTypes: true }))
-          for (const entry of entries) {
-            if (entry.isDirectory() && /^\d+$/.test(entry.name) && !foundApps.has(entry.name)) {
-              const savePath = path.join(accountDir, entry.name)
-              if (this.checkHasActualSave(savePath)) {
-                foundApps.set(entry.name, { accFolder, savePath, crRoot })
+    interface FoundSaveEntry {
+      accFolder: string
+      savePath: string
+      crRoot: string
+      saveSource: SaveSourceId
+      saveSourceLabel: string
+      sourceSubpath?: string
+      latestMtimeMs: number
+    }
+
+    const foundApps = new Map<string, FoundSaveEntry>()
+
+    // 1. 扫描 CR 重定向托管目录
+    if (aliases.length > 0 && crRoots.length > 0) {
+      for (const crRoot of crRoots) {
+        for (const accFolder of aliases) {
+          const accountDir = path.join(crRoot, 'cloud_redirect', 'storage', accFolder)
+          if (!fs.existsSync(accountDir)) continue
+          try {
+            const entries = await this.withRetry(() => fs.readdirSync(accountDir, { withFileTypes: true }))
+            for (const entry of entries) {
+              if (entry.isDirectory() && /^\d+$/.test(entry.name) && !foundApps.has(entry.name)) {
+                const savePath = path.join(accountDir, entry.name)
+                if (this.checkHasActualSave(savePath)) {
+                  foundApps.set(entry.name, {
+                    accFolder,
+                    savePath,
+                    crRoot,
+                    saveSource: 'cr',
+                    saveSourceLabel: 'CR',
+                    latestMtimeMs: this.getCrSaveLatestMtimeMs(savePath)
+                  })
+                }
               }
             }
-          }
-        } catch {}
+          } catch {}
+        }
       }
+    }
+
+    // 2. 扫描常见补丁/模拟器存档目录（过滤空壳目录与纯元数据）
+    const registerPatchCandidate = (
+      appId: string,
+      savePath: string,
+      spec: PatchSourceSpec,
+      sourceSubpath?: string
+    ) => {
+      const info = this.inspectPatchSaveDir(savePath)
+      if (!info.hasSave) return
+      const existing = foundApps.get(appId)
+      if (!existing || info.latestMtimeMs > existing.latestMtimeMs) {
+        foundApps.set(appId, {
+          accFolder: '',
+          savePath,
+          crRoot: '',
+          saveSource: spec.id,
+          saveSourceLabel: spec.label,
+          sourceSubpath,
+          latestMtimeMs: info.latestMtimeMs
+        })
+      }
+    }
+
+    for (const spec of this.getPatchSourceSpecs()) {
+      if (!fs.existsSync(spec.baseDir)) continue
+      try {
+        const entries = await this.withRetry(() => fs.readdirSync(spec.baseDir, { withFileTypes: true }))
+        if (spec.nestedAccountDir) {
+          for (const accEntry of entries) {
+            if (!accEntry.isDirectory() || !/^\d+$/.test(accEntry.name)) continue
+            const accDir = path.join(spec.baseDir, accEntry.name)
+            try {
+              const appEntries = await this.withRetry(() => fs.readdirSync(accDir, { withFileTypes: true }))
+              for (const appEntry of appEntries) {
+                if (!appEntry.isDirectory() || !/^\d+$/.test(appEntry.name)) continue
+                registerPatchCandidate(appEntry.name, path.join(accDir, appEntry.name), spec, accEntry.name)
+              }
+            } catch {}
+          }
+        } else {
+          for (const entry of entries) {
+            if (!entry.isDirectory() || !/^\d+$/.test(entry.name)) continue
+            registerPatchCandidate(entry.name, path.join(spec.baseDir, entry.name), spec)
+          }
+        }
+      } catch {}
     }
 
     const logStatusCache = new Map<string, Map<string, { state: 'ok' | 'error'; timeText: string; detail: string; errorCode?: 'rate_limit' | 'auth' | 'timeout' | 'interrupted' | 'generic' }>>()
@@ -899,27 +1394,42 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
     const items: any[] = []
     for (const appId of Array.from(foundApps.keys()).sort()) {
       const info = foundApps.get(appId)!
-      let logMap = logStatusCache.get(info.crRoot)
-      if (!logMap) {
-        logMap = this.parseRecentCrLogStatus(info.crRoot)
-        logStatusCache.set(info.crRoot, logMap)
-      }
-      const syncStatus = this.inspectAppCrSyncStatus(info.savePath, info.accFolder, appId, logMap)
-      const gameName = libraryPaths.length > 0 ? this.findGameNameInLibraries(libraryPaths, appId) : null
-      const headerPath = steamPath ? CoverPackService.resolveSteamHeader(appId, steamPath) : null
-      const headerImage = headerPath
-        ? `titan-img://steam/steam_gate_${appId}?header=1`
-        : ''
+      const gameName =
+        (libraryPaths.length > 0 ? this.findGameNameInLibraries(libraryPaths, appId) : null) ||
+        this.findGameNameInDb(appId)
+      const headerImage = `titan-img://steam/steam_gate_${appId}?header=1`
 
-      items.push({
-        appId,
-        gameName: gameName || `AppID: ${appId}`,
-        headerImage,
-        hasLocal: true,
-        hasCloud: false,
-        cloudDate: '',
-        ...syncStatus
-      })
+      if (info.saveSource === 'cr') {
+        let logMap = logStatusCache.get(info.crRoot)
+        if (!logMap) {
+          logMap = this.parseRecentCrLogStatus(info.crRoot)
+          logStatusCache.set(info.crRoot, logMap)
+        }
+        const syncStatus = this.inspectAppCrSyncStatus(info.savePath, info.accFolder, appId, logMap)
+        items.push({
+          appId,
+          gameName: gameName || `AppID: ${appId}`,
+          headerImage,
+          hasLocal: true,
+          hasCloud: false,
+          cloudDate: '',
+          saveSource: 'cr',
+          saveSourceLabel: 'CR',
+          ...syncStatus
+        })
+      } else {
+        items.push({
+          appId,
+          gameName: gameName || `AppID: ${appId}`,
+          headerImage,
+          hasLocal: true,
+          hasCloud: false,
+          cloudDate: '',
+          saveSource: info.saveSource,
+          saveSourceLabel: info.saveSourceLabel,
+          sourceSubpath: info.sourceSubpath
+        })
+      }
     }
 
     return { items }
@@ -1255,55 +1765,78 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
   }
 
   // ================= 本地链：打包（使用工作目录解耦） =================
-  private static async packSaveDir(accountId: string, appId: string): Promise<string> {
-    const steamPath = await this.resolveSteamPath()
-    const crRoots = this.getCrRootCandidates(steamPath)
-    if (crRoots.length === 0) throw new Error('ERR_STEAM_PATH')
-
-    const normAcc = this.normalizeAccountId(accountId)
-    if (!normAcc || !/^\d+$/.test(String(appId ?? '').trim())) {
+  private static async packSaveDir(
+    accountId: string,
+    appId: string,
+    preferredSource?: SaveSourceId
+  ): Promise<{ zipPath: string; saveSource: SaveSourceId; resolvedAccountId: string }> {
+    const appStr = String(appId ?? '').trim()
+    if (!/^\d+$/.test(appStr)) {
       throw new Error(`ERR_INVALID_ACCOUNT_OR_APP_ID: invalid accountId (${accountId}) or appId (${appId})`)
     }
-    const saveDir = await this.withRetry(() => {
-      const resolved = this.resolveExistingSaveDir(steamPath, normAcc, appId)
-      if (!resolved || !fs.existsSync(resolved) || !this.checkHasActualSave(resolved)) {
+
+    const steamPath = await this.resolveSteamPath()
+    const normAcc = this.normalizeAccountId(accountId) || ''
+
+    const resolved = await this.withRetry(() => {
+      const target = this.resolveLocalSaveTarget(steamPath, normAcc, appStr, preferredSource)
+      if (!target || !fs.existsSync(target.saveDir)) {
         throw new Error('ERR_NO_LOCAL_SAVES')
       }
-      return resolved
+      const hasSave = target.saveSource === 'cr'
+        ? this.checkHasActualSave(target.saveDir)
+        : this.inspectPatchSaveDir(target.saveDir).hasSave
+      if (!hasSave) {
+        throw new Error('ERR_NO_LOCAL_SAVES')
+      }
+      return target
     }, 2, 150)
 
-    this.sanitizeSessionAndEnsureCn(saveDir)
-
-    const gameName = (steamPath ? this.parseAcfGameName(steamPath, appId) : null) || `AppID: ${appId}`
-    const metaPath = path.join(saveDir, 'meta.json')
-    let metaExisted = false
-    if (fs.existsSync(metaPath)) {
-      metaExisted = true
-    } else {
-      const meta = {
-        app_id: appId,
-        game_name: gameName,
-        steam_id: normAcc,
-        account_id: normAcc,
-        packaged_at: new Date().toISOString(),
-        source_path: saveDir
-      }
-      fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2), 'utf-8')
+    const { saveDir, saveSource, sourceSubpath } = resolved
+    if (saveSource === 'cr' && !normAcc) {
+      throw new Error(`ERR_INVALID_ACCOUNT_OR_APP_ID: invalid accountId (${accountId}) or appId (${appId})`)
     }
+    const effectiveSteamId = normAcc || FALLBACK_PATCH_STEAM_ID
+
+    // 仅 CR 重定向存档执行 session/cn 清洗，绝不污染补丁存档目录
+    if (saveSource === 'cr') {
+      this.sanitizeSessionAndEnsureCn(saveDir)
+    }
+
+    const gameName =
+      (steamPath ? this.parseAcfGameName(steamPath, appStr) : null) ||
+      this.findGameNameInDb(appStr) ||
+      `AppID: ${appStr}`
+    const gameMetaPath = path.join(saveDir, 'meta.json')
+    const hasGameOwnMeta = fs.existsSync(gameMetaPath) && !this.isTcGeneratedMeta(gameMetaPath)
+    const metaPath = hasGameOwnMeta ? path.join(saveDir, TC_ENVELOPE_META_NAME) : gameMetaPath
+    const meta: Record<string, any> = {
+      app_id: appStr,
+      game_name: gameName,
+      steam_id: effectiveSteamId,
+      account_id: effectiveSteamId,
+      save_source: saveSource,
+      packaged_at: new Date().toISOString(),
+      source_path: saveDir
+    }
+    if (sourceSubpath) {
+      meta.source_subpath = sourceSubpath
+    }
+    fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2), 'utf-8')
 
     const tmpDir = path.join(Db.getDataRoot(), 'TitanTemp', 'cloudsave')
     if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true })
 
-    const zipPath = path.join(tmpDir, `TC${appId}_${Date.now()}.zip`)
+    const zipPath = path.join(tmpDir, `TC${appStr}_${Date.now()}.zip`)
     try {
       await ArchiveService.compressDir(saveDir, zipPath)
       if (!fs.existsSync(zipPath) || fs.statSync(zipPath).size === 0) {
         try { fs.unlinkSync(zipPath) } catch {}
         throw new Error('ERR_EMPTY_SAVE_ARCHIVE')
       }
-      return zipPath
+      return { zipPath, saveSource, resolvedAccountId: effectiveSteamId }
     } finally {
-      if (!metaExisted) {
+      if (fs.existsSync(metaPath)) {
         try { fs.unlinkSync(metaPath) } catch {}
       }
     }
@@ -1313,22 +1846,35 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
   static async uploadSave(
     accountId: string,
     appId: string,
-    gameName: string
+    gameName: string,
+    saveSource?: SaveSourceId
   ): Promise<{ success: boolean; msg: string }> {
     const serverUrl = getServerUrl()
     const token = getAuthToken()
     if (!serverUrl) return { success: false, msg: 'ERR_CLOUD_SERVER_NOT_CONFIGURED' }
     if (!token) return { success: false, msg: 'ERR_LOGIN_REQUIRED' }
 
-    const normAcc = this.normalizeAccountId(accountId)
-    if (!normAcc || !/^\d+$/.test(String(appId ?? '').trim())) {
+    const appStr = String(appId ?? '').trim()
+    if (!/^\d+$/.test(appStr)) {
       return { success: false, msg: 'ERR_INVALID_ACCOUNT_OR_APP_ID' }
     }
+
+    const requestedSource = saveSource ? this.parseSaveSource(saveSource) : undefined
+    const normAcc = this.normalizeAccountId(accountId) || ''
 
     let zipPath = ''
 
     try {
-      zipPath = await this.packSaveDir(normAcc, appId)
+      const packed = await this.packSaveDir(normAcc, appStr, requestedSource)
+      zipPath = packed.zipPath
+      // 后端 cloudsave.php 会拒绝空/0 的 steam_id：CR 必须用真实账号，补丁存档兜底使用非零数字 ID
+      const uploadSteamId = packed.saveSource === 'cr'
+        ? (normAcc || '')
+        : (normAcc || packed.resolvedAccountId || FALLBACK_PATCH_STEAM_ID)
+      if (!uploadSteamId || uploadSteamId === '0') {
+        throw new Error('ERR_INVALID_ACCOUNT_OR_APP_ID')
+      }
+
       const fileSize = fs.statSync(zipPath).size
       if (fileSize <= 0) {
         throw new Error('ERR_EMPTY_SAVE_ARCHIVE')
@@ -1338,8 +1884,8 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
         `${serverUrl}/titan/cloudsave.php`,
         {
           action: 'authorize_upload',
-          steam_id: normAcc,
-          app_id: appId,
+          steam_id: uploadSteamId,
+          app_id: appStr,
           file_size: fileSize,
           game_name: gameName
         },
@@ -1369,8 +1915,8 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
               'Content-Type': 'application/octet-stream',
               'X-Chunk-Index': String(i),
               'X-Total-Chunks': String(totalChunks),
-              'X-App-Id': appId,
-              'X-Steam-Id': normAcc,
+              'X-App-Id': appStr,
+              'X-Steam-Id': uploadSteamId,
               'X-Game-Name': encodeURIComponent(gameName)
             },
             timeout: 60000,
@@ -1396,8 +1942,8 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
         `${serverUrl}/titan/cloudsave.php`,
         {
           action: 'confirm_upload',
-          steam_id: normAcc,
-          app_id: appId,
+          steam_id: uploadSteamId,
+          app_id: appStr,
           file_size: fileSize,
           game_name: gameName
         },
@@ -1428,9 +1974,13 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
     targetDir: string,
     steamPath: string | null,
     targetAccountId: string,
-    appId: string
+    appId: string,
+    isPatchSave = false
   ): Promise<void> {
-    if (!this.checkHasActualSave(srcRoot)) {
+    const hasValidSave = (dir: string) =>
+      isPatchSave ? this.inspectPatchSaveDir(dir).hasSave : this.checkHasActualSave(dir)
+
+    if (!hasValidSave(srcRoot)) {
       throw new Error('ERR_EMPTY_SAVE_ARCHIVE')
     }
 
@@ -1445,11 +1995,15 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
 
     try {
       await this.withRetry(() => fs.cpSync(srcRoot, targetDir, { recursive: true }), 3, 150)
+      const envelopeInTarget = path.join(targetDir, TC_ENVELOPE_META_NAME)
+      if (fs.existsSync(envelopeInTarget)) {
+        try { fs.unlinkSync(envelopeInTarget) } catch {}
+      }
       const metaInTarget = path.join(targetDir, 'meta.json')
-      if (fs.existsSync(metaInTarget)) {
+      if (fs.existsSync(metaInTarget) && this.isTcGeneratedMeta(metaInTarget)) {
         try { fs.unlinkSync(metaInTarget) } catch {}
       }
-      if (!this.checkHasActualSave(targetDir)) {
+      if (!hasValidSave(targetDir)) {
         throw new Error('ERR_CLOUD_RESTORE_VERIFY_FAILED')
       }
     } catch (swapErr) {
@@ -1465,25 +2019,34 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
       try { fs.rmSync(swapBackupDir, { recursive: true, force: true }) } catch {}
     }
 
-    this.sanitizeSessionAndEnsureCn(targetDir)
+    if (!isPatchSave) {
+      this.sanitizeSessionAndEnsureCn(targetDir)
 
-    const nativeRemoteCache = steamPath ? this.getNativeRemoteCacheVdfPath(steamPath, targetAccountId, appId) : ''
-    if (nativeRemoteCache && fs.existsSync(nativeRemoteCache)) {
-      try { fs.unlinkSync(nativeRemoteCache) } catch {}
+      const nativeRemoteCache = steamPath ? this.getNativeRemoteCacheVdfPath(steamPath, targetAccountId, appId) : ''
+      if (nativeRemoteCache && fs.existsSync(nativeRemoteCache)) {
+        try { fs.unlinkSync(nativeRemoteCache) } catch {}
+      }
     }
   }
 
   // ================= 云存档链：下载恢复 =================
   static async downloadSave(
     accountId: string,
-    appId: string
+    appId: string,
+    expectedSource?: SaveSourceId
   ): Promise<{ success: boolean; msg: string }> {
     const serverUrl = getServerUrl()
     const token = getAuthToken()
     if (!serverUrl) return { success: false, msg: 'ERR_CLOUD_SERVER_NOT_CONFIGURED' }
     if (!token) return { success: false, msg: 'ERR_LOGIN_REQUIRED' }
 
-    if (this.isSteamRunning()) {
+    const appStr = String(appId ?? '').trim()
+    if (!/^\d+$/.test(appStr)) {
+      return { success: false, msg: 'ERR_INVALID_ACCOUNT_OR_APP_ID' }
+    }
+
+    const hintSource = expectedSource ? this.parseSaveSource(expectedSource) : undefined
+    if (hintSource === 'cr' && this.isSteamRunning()) {
       return { success: false, msg: 'ERR_STEAM_RUNNING' }
     }
 
@@ -1491,7 +2054,7 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
     try {
       authRes = await axios.post(
         `${serverUrl}/titan/cloudsave.php`,
-        { action: 'authorize_download', app_id: appId },
+        { action: 'authorize_download', app_id: appStr },
         { headers: { 'X-Titan-Token': token, 'Content-Type': 'application/json' }, timeout: 15000 }
       )
     } catch (e: any) {
@@ -1511,11 +2074,6 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
 
     const cloudSteamId = this.normalizeAccountId(authData.data?.steam_id) || ''
     const fallbackAccId = this.normalizeAccountId(accountId) || ''
-    // 跨账号恢复：优先写入当前界面选中的本机 Steam 账号目录，仅当未选中账号时兜底使用云端记录的归属 ID
-    const targetAccountId = fallbackAccId || cloudSteamId
-    if (!targetAccountId || !/^\d+$/.test(String(appId ?? '').trim())) {
-      return { success: false, msg: 'ERR_INVALID_ACCOUNT_OR_APP_ID' }
-    }
 
     const tmpDir = path.join(Db.getDataRoot(), 'TitanTemp', 'cloudsave')
     if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true })
@@ -1665,7 +2223,6 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
       }
 
       const steamPath = await this.resolveSteamPath()
-      const targetDir = this.getSaveRoot(steamPath, targetAccountId, appId)
       // batch61: 先解到临时 stage 目录，解压成功后才替换目标目录——恢复失败不再清空旧档
       if (fs.existsSync(stageDir)) fs.rmSync(stageDir, { recursive: true, force: true })
 
@@ -1676,12 +2233,38 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
       // 兼容手工打包连带了最外层 <appId> 目录的情况
       let extractRoot = stageDir
       const stageEntries = fs.readdirSync(stageDir, { withFileTypes: true })
-      if (stageEntries.length === 1 && stageEntries[0].isDirectory() && stageEntries[0].name === appId) {
-        extractRoot = path.join(stageDir, appId)
+      if (stageEntries.length === 1 && stageEntries[0].isDirectory() && stageEntries[0].name === appStr) {
+        extractRoot = path.join(stageDir, appStr)
+      }
+
+      const meta = this.readExtractArchiveMeta(stageDir, extractRoot)
+      const archiveSource = this.parseSaveSource(meta.save_source)
+
+      if (archiveSource !== 'cr') {
+        const sourceSubpath = typeof meta.source_subpath === 'string' ? meta.source_subpath : undefined
+        const patchTargetDir = this.resolvePatchRestoreDir(archiveSource, appStr, sourceSubpath)
+        await this.replaceSaveDirAtomically(extractRoot, patchTargetDir, steamPath, '', appStr, true)
+        fs.rmSync(stageDir, { recursive: true, force: true })
+        return { success: true, msg: 'SUCCESS_CLOUD_RESTORED_PATCH', restoredAccountId: fallbackAccId || undefined } as any
+      }
+
+      if (this.isSteamRunning()) {
+        throw new Error('ERR_STEAM_RUNNING')
+      }
+
+      // 跨账号恢复：优先写入当前界面选中的本机 Steam 账号目录，仅当未选中账号时兜底使用云端记录的归属 ID
+      const targetAccountId = fallbackAccId || cloudSteamId
+      if (!targetAccountId) {
+        throw new Error('ERR_INVALID_ACCOUNT_OR_APP_ID')
+      }
+      const targetDir = this.getSaveRoot(steamPath, targetAccountId, appStr)
+      const sourceAccountId = cloudSteamId || this.normalizeAccountId(meta.account_id || meta.steam_id) || ''
+      if (sourceAccountId && sourceAccountId !== targetAccountId) {
+        this.remapExtractedAccountSegments(extractRoot, sourceAccountId, targetAccountId)
       }
 
       // batch61: 解压已成功——统一走带备份原子替换（失败自动回滚旧档，无空窗损坏风险）
-      await this.replaceSaveDirAtomically(extractRoot, targetDir, steamPath, targetAccountId, appId)
+      await this.replaceSaveDirAtomically(extractRoot, targetDir, steamPath, targetAccountId, appStr, false)
       fs.rmSync(stageDir, { recursive: true, force: true })
 
       if (targetAccountId !== fallbackAccId) {
@@ -1697,11 +2280,17 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
   }
 
   // ================= 本地链：手动打包 =================
-  static async manualPack(accountId: string, appId: string): Promise<{ success: boolean; path?: string; msg?: string }> {
+  static async manualPack(
+    accountId: string,
+    appId: string,
+    saveSource?: SaveSourceId
+  ): Promise<{ success: boolean; path?: string; msg?: string }> {
     let zipPath = ''
 
     try {
-      zipPath = await this.packSaveDir(accountId, appId)
+      const requestedSource = saveSource ? this.parseSaveSource(saveSource) : undefined
+      const packed = await this.packSaveDir(accountId, appId, requestedSource)
+      zipPath = packed.zipPath
 
       const win = this.getActiveWindow()
       if (!win) {
@@ -1732,13 +2321,23 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
   }
 
   // ================= 本地链：手动恢复 =================
-  static async manualRestore(accountId: string, appId: string): Promise<{ success: boolean; msg: string }> {
-    const win = this.getActiveWindow()
-    if (!win) return { success: false, msg: 'ERR_NO_WINDOW' }
+  static async manualRestore(
+    accountId: string,
+    appId: string,
+    preferredSource?: SaveSourceId
+  ): Promise<{ success: boolean; msg: string }> {
+    const appStr = String(appId ?? '').trim()
+    if (!/^\d+$/.test(appStr)) {
+      return { success: false, msg: 'ERR_INVALID_ACCOUNT_OR_APP_ID' }
+    }
 
-    if (this.isSteamRunning()) {
+    const requestedSource = preferredSource ? this.parseSaveSource(preferredSource) : undefined
+    if (requestedSource === 'cr' && this.isSteamRunning()) {
       return { success: false, msg: 'ERR_STEAM_RUNNING' }
     }
+
+    const win = this.getActiveWindow()
+    if (!win) return { success: false, msg: 'ERR_NO_WINDOW' }
 
     const { filePaths } = await dialog.showOpenDialog(win, {
       title: '选择存档备份文件',
@@ -1749,7 +2348,7 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
     if (!filePaths || filePaths.length === 0) return { success: false, msg: 'ERR_CANCELLED' }
 
     const zipPath = filePaths[0]
-    const tmpDir = path.join(Db.getDataRoot(), 'TitanTemp', 'cloudsave', `restore_${appId}_${Date.now()}`)
+    const tmpDir = path.join(Db.getDataRoot(), 'TitanTemp', 'cloudsave', `restore_${appStr}_${Date.now()}`)
     if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true })
 
     try {
@@ -1758,27 +2357,35 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
       // 兼容用户手工压缩时多包了一层 <appId> 目录的情况
       let contentRoot = tmpDir
       const rootEntries = fs.readdirSync(tmpDir, { withFileTypes: true })
-      if (rootEntries.length === 1 && rootEntries[0].isDirectory() && rootEntries[0].name === appId) {
-        contentRoot = path.join(tmpDir, appId)
+      if (rootEntries.length === 1 && rootEntries[0].isDirectory() && rootEntries[0].name === appStr) {
+        contentRoot = path.join(tmpDir, appStr)
       }
 
-      const metaPath = fs.existsSync(path.join(tmpDir, 'meta.json'))
-        ? path.join(tmpDir, 'meta.json')
-        : path.join(contentRoot, 'meta.json')
-      let meta: any = {}
-      if (fs.existsSync(metaPath)) {
-        try {
-          meta = JSON.parse(fs.readFileSync(metaPath, 'utf-8'))
-        } catch {}
-      }
+      const meta = this.readExtractArchiveMeta(tmpDir, contentRoot)
 
-      const metaAccountId = this.normalizeAccountId(meta.account_id || meta.steam_id) || ''
-
-      if (meta.app_id && String(meta.app_id) !== appId) {
+      if (meta.app_id && String(meta.app_id) !== appStr) {
         throw new Error(`ERR_SAVE_MISMATCH:${meta.app_id}`)
       }
 
       const baseAccountId = this.normalizeAccountId(accountId) || ''
+      const hasExplicitMetaSource = typeof meta.save_source === 'string' && meta.save_source.trim().length > 0
+      const archiveSource: SaveSourceId = hasExplicitMetaSource
+        ? this.parseSaveSource(meta.save_source)
+        : (requestedSource && requestedSource !== 'cr' ? requestedSource : 'cr')
+
+      if (archiveSource !== 'cr') {
+        const sourceSubpath = typeof meta.source_subpath === 'string' ? meta.source_subpath : undefined
+        const patchTargetDir = this.resolvePatchRestoreDir(archiveSource, appStr, sourceSubpath)
+        await this.replaceSaveDirAtomically(contentRoot, patchTargetDir, null, '', appStr, true)
+        return { success: true, msg: 'SUCCESS_CLOUD_RESTORED_PATCH', restoredAccountId: baseAccountId || undefined } as any
+      }
+
+      if (this.isSteamRunning()) {
+        throw new Error('ERR_STEAM_RUNNING')
+      }
+
+      const metaAccountId = this.normalizeAccountId(meta.account_id || meta.steam_id) || ''
+
       // 跨账号恢复：优先写入当前界面的选中账号，仅未选账号时兜底读取包内原账号 ID
       const targetAccountId = baseAccountId || metaAccountId
       if (!targetAccountId) {
@@ -1786,9 +2393,13 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
       }
       const isDiffAccount = targetAccountId !== baseAccountId
 
+      if (metaAccountId && metaAccountId !== targetAccountId) {
+        this.remapExtractedAccountSegments(contentRoot, metaAccountId, targetAccountId)
+      }
+
       const steamPath = await this.resolveSteamPath()
-      const targetDir = this.getSaveRoot(steamPath, targetAccountId, appId)
-      await this.replaceSaveDirAtomically(contentRoot, targetDir, steamPath, targetAccountId, appId)
+      const targetDir = this.getSaveRoot(steamPath, targetAccountId, appStr)
+      await this.replaceSaveDirAtomically(contentRoot, targetDir, steamPath, targetAccountId, appStr, false)
 
       if (isDiffAccount) {
         return { success: true, msg: `SUCCESS_CLOUD_RESTORED_ALIGNED_LOCAL:${targetAccountId}`, restoredAccountId: targetAccountId } as any
@@ -1835,10 +2446,70 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
     }
   }
 
+  private static async deleteLocalPatchSaveDir(
+    source: Exclude<SaveSourceId, 'cr'>,
+    appId: string,
+    sourceSubpath?: string
+  ): Promise<void> {
+    const appStr = String(appId ?? '').trim()
+    if (!/^\d+$/.test(appStr)) {
+      throw new Error('ERR_INVALID_ACCOUNT_OR_APP_ID')
+    }
+    const spec = this.getPatchSourceSpecs().find(s => s.id === source)
+    if (!spec) return
+
+    const targets = new Set<string>()
+    if (spec.nestedAccountDir) {
+      const explicitSub = typeof sourceSubpath === 'string' && /^\d+$/.test(sourceSubpath.trim())
+        ? sourceSubpath.trim()
+        : ''
+      if (explicitSub) {
+        const candidate = path.join(spec.baseDir, explicitSub, appStr)
+        targets.add(candidate)
+        targets.add(`${candidate}.bak61`)
+      } else if (fs.existsSync(spec.baseDir)) {
+        const matchedAccounts: string[] = []
+        try {
+          for (const entry of fs.readdirSync(spec.baseDir, { withFileTypes: true })) {
+            if (!entry.isDirectory() || !/^\d+$/.test(entry.name)) continue
+            const candidate = path.join(spec.baseDir, entry.name, appStr)
+            if (fs.existsSync(candidate) || fs.existsSync(`${candidate}.bak61`)) {
+              matchedAccounts.push(entry.name)
+            }
+          }
+        } catch {}
+        if (matchedAccounts.length > 1) {
+          throw new Error('ERR_INVALID_ACCOUNT_OR_APP_ID')
+        }
+        if (matchedAccounts.length === 1) {
+          const candidate = path.join(spec.baseDir, matchedAccounts[0], appStr)
+          targets.add(candidate)
+          targets.add(`${candidate}.bak61`)
+        }
+      }
+    } else {
+      const candidate = path.join(spec.baseDir, appStr)
+      targets.add(candidate)
+      targets.add(`${candidate}.bak61`)
+    }
+
+    for (const dirPath of targets) {
+      if (!fs.existsSync(dirPath)) continue
+      try {
+        await this.withRetry(() => fs.rmSync(dirPath, { recursive: true, force: true }), 3, 150)
+      } catch {
+        // Check existence below to decide if lock persists
+      }
+      if (fs.existsSync(dirPath)) {
+        throw new Error('ERR_LOCAL_SAVE_LOCKED')
+      }
+    }
+  }
+
   // ================= 云存档链：删除（支持仅云端 / 仅本地 / 同时删除） =================
   static async deleteSave(
     appId: string,
-    options?: { scope?: DeleteSaveScope; accountId?: string }
+    options?: { scope?: DeleteSaveScope; accountId?: string; saveSource?: SaveSourceId; sourceSubpath?: string }
   ): Promise<{ success: boolean; msg: string; partialCloudDeleted?: boolean }> {
     const appStr = String(appId ?? '').trim()
     if (!/^\d+$/.test(appStr)) {
@@ -1849,6 +2520,7 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
     const scope: DeleteSaveScope = rawScope === 'local' || rawScope === 'both' ? rawScope : 'cloud'
     const needCloud = scope === 'cloud' || scope === 'both'
     const needLocal = scope === 'local' || scope === 'both'
+    const targetSource = this.parseSaveSource(options?.saveSource)
 
     const serverUrl = getServerUrl()
     const token = getAuthToken()
@@ -1858,7 +2530,7 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
     }
 
     let normAcc = ''
-    if (needLocal) {
+    if (needLocal && targetSource === 'cr') {
       if (this.isSteamRunning()) {
         return { success: false, msg: 'ERR_LOCAL_DELETE_STEAM_RUNNING' }
       }
@@ -1888,10 +2560,14 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
 
     if (needLocal) {
       try {
-        const steamPath = await this.resolveSteamPath()
-        await this.deleteLocalCrSaveDirs(steamPath, normAcc, appStr)
+        if (targetSource !== 'cr') {
+          await this.deleteLocalPatchSaveDir(targetSource, appStr, options?.sourceSubpath)
+        } else {
+          const steamPath = await this.resolveSteamPath()
+          await this.deleteLocalCrSaveDirs(steamPath, normAcc, appStr)
+        }
       } catch (e: any) {
-        Logger.error('CloudSaveService', '删除本地 CR 存档失败:', { accountId: normAcc, appId: appStr, error: e?.message || e })
+        Logger.error('CloudSaveService', '删除本地存档失败:', { accountId: normAcc, appId: appStr, source: targetSource, error: e?.message || e })
         return {
           success: false,
           msg: this.formatCloudError(e, 'ERR_LOCAL_SAVE_LOCKED'),
@@ -2190,34 +2866,96 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
     return cliPath
   }
 
-  private static runCrCliAuthStatus(stateRoot: string, provider: string): Promise<{ ok: boolean; error?: string } | null> {
+  private static classifyCrCliError(
+    err: any,
+    fallbackDetail = ''
+  ): { code: 'CLI_EPERM' | 'CLI_MISSING' | 'CLI_EXEC_FAIL'; detail: string } {
+    const errCode = String(err?.code || '').toUpperCase()
+    const msg = String(err?.message || '')
+    if (errCode === 'EPERM' || errCode === 'EACCES' || /\b(EPERM|EACCES)\b/i.test(msg)) {
+      return { code: 'CLI_EPERM', detail: errCode || 'EPERM' }
+    }
+    if (errCode === 'ENOENT' || /\bENOENT\b/i.test(msg)) {
+      return { code: 'CLI_MISSING', detail: errCode || 'ENOENT' }
+    }
+    const detail = String(fallbackDetail || msg || errCode || 'CLI_EXEC_FAIL').trim().slice(0, 240)
+    return { code: 'CLI_EXEC_FAIL', detail: detail || 'CLI_EXEC_FAIL' }
+  }
+
+  private static formatCrCliErrorMsg(
+    code: 'CLI_EPERM' | 'CLI_MISSING' | 'CLI_EXEC_FAIL',
+    detail?: string
+  ): string {
+    if (code === 'CLI_EPERM') {
+      return '云存档诊断工具 (cloud_redirect_cli.exe) 启动被系统拦截或无权限 (EPERM)，请将 TitanCore 与工具目录加入安全软件/Windows Defender 白名单，或到设置页点一次“环境修复”。'
+    }
+    if (code === 'CLI_MISSING') {
+      return '未找到 cloud_redirect_cli.exe 诊断工具，请到设置页点一次“环境修复”更新工具包。'
+    }
+    return `云存档诊断工具 (cloud_redirect_cli.exe) 运行异常${detail ? `（${detail}）` : ''}，请到设置页点一次“环境修复”或重试。`
+  }
+
+  private static runCrCliAuthStatus(
+    stateRoot: string,
+    provider: string
+  ): Promise<{
+    ok: boolean
+    error?: string
+    cliErrorCode?: 'CLI_EPERM' | 'CLI_MISSING' | 'CLI_EXEC_FAIL'
+    cliErrorDetail?: string
+  }> {
     const cliPath = this.ensureCrCliReady(stateRoot)
-    if (!fs.existsSync(cliPath)) return Promise.resolve(null)
+    if (!fs.existsSync(cliPath)) {
+      return Promise.resolve({
+        ok: false,
+        cliErrorCode: 'CLI_MISSING',
+        cliErrorDetail: 'ENOENT',
+        error: 'CLI_MISSING'
+      })
+    }
     return new Promise((resolve) => {
-      execFile(
-        cliPath,
-        ['auth-status', provider],
-        {
-          cwd: stateRoot,
-          timeout: 10000,
-          windowsHide: true,
-          env: { ...process.env, CR_STATE_DIR: stateRoot }
-        },
-        (_err, stdout) => {
-          try {
-            const lines = String(stdout || '').trim().split(/\r?\n/)
-            for (let i = lines.length - 1; i >= 0; i--) {
-              const line = lines[i].trim()
-              if (line.startsWith('{') && line.endsWith('}')) {
-                const j = JSON.parse(line)
-                resolve({ ok: !!j.authenticated, error: j.error || '' })
-                return
+      try {
+        execFile(
+          cliPath,
+          ['auth-status', provider],
+          {
+            cwd: stateRoot,
+            timeout: 10000,
+            windowsHide: true,
+            env: { ...process.env, CR_STATE_DIR: stateRoot }
+          },
+          (err, stdout, stderr) => {
+            try {
+              const lines = String(stdout || '').trim().split(/\r?\n/)
+              for (let i = lines.length - 1; i >= 0; i--) {
+                const line = lines[i].trim()
+                if (line.startsWith('{') && line.endsWith('}')) {
+                  const j = JSON.parse(line)
+                  resolve({ ok: !!j.authenticated, error: j.error || '' })
+                  return
+                }
               }
-            }
-          } catch {}
-          resolve(null)
-        }
-      )
+            } catch {}
+            const classified = this.classifyCrCliError(err, String(stderr || stdout || '').trim())
+            console.warn('[CloudSaveService] runCrCliAuthStatus failed:', classified.code, classified.detail)
+            resolve({
+              ok: false,
+              cliErrorCode: classified.code,
+              cliErrorDetail: classified.detail,
+              error: classified.detail
+            })
+          }
+        )
+      } catch (syncErr: any) {
+        const classified = this.classifyCrCliError(syncErr)
+        console.warn('[CloudSaveService] runCrCliAuthStatus spawn threw:', classified.code, classified.detail)
+        resolve({
+          ok: false,
+          cliErrorCode: classified.code,
+          cliErrorDetail: classified.detail,
+          error: classified.detail
+        })
+      }
     })
   }
 
@@ -2257,9 +2995,14 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
 
     let authenticated = hasCredentials
     let authError = ''
+    let cliErrorCode: '' | 'CLI_EPERM' | 'CLI_MISSING' | 'CLI_EXEC_FAIL' = ''
+    let cliErrorDetail = ''
     if (provider !== 'local' && provider !== 'none' && provider !== 'folder' && hasCredentials) {
       const cliRes = await this.runCrCliAuthStatus(stateRoot, provider)
-      if (cliRes) {
+      if (cliRes.cliErrorCode) {
+        cliErrorCode = cliRes.cliErrorCode
+        cliErrorDetail = cliRes.cliErrorDetail || ''
+      } else {
         authenticated = cliRes.ok
         authError = cliRes.error || ''
       }
@@ -2280,6 +3023,8 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
       hasSavedWebdav,
       authenticated,
       authError,
+      cliErrorCode,
+      cliErrorDetail,
       steamRunning: WinNative.isProcessRunning('steam.exe'),
       hasCrDll: fs.existsSync(path.join(stateRoot, 'cloud_redirect.dll')),
       detectedSyncDirs: this.detectLocalSyncFolders()
@@ -2330,7 +3075,10 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
       const { stateRoot, configDir } = this.resolveCrConfigDir()
       if (fs.existsSync(path.join(configDir, 'webdav_credentials.json'))) {
         const cliRes = await this.runCrCliAuthStatus(stateRoot, 'webdav')
-        if (cliRes?.ok) return { success: true, msg: '已保存的加密凭据验证通过' }
+        if (cliRes.ok) return { success: true, msg: '已保存的加密凭据验证通过' }
+        if (cliRes.cliErrorCode) {
+          return { success: false, msg: this.formatCrCliErrorMsg(cliRes.cliErrorCode, cliRes.cliErrorDetail) }
+        }
       }
       return { success: false, msg: '请输入 WebDAV 密码 / 坚果云 16 位应用密码' }
     }
@@ -2446,7 +3194,10 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
         } else {
           // Legacy DPAPI-only credPath without plaintext cache: validate via CLI
           const cliCheck = await this.runCrCliAuthStatus(stateRoot, 'webdav')
-          if (cliCheck && !cliCheck.ok) {
+          if (!cliCheck.ok) {
+            if (cliCheck.cliErrorCode) {
+              return { success: false, msg: this.formatCrCliErrorMsg(cliCheck.cliErrorCode, cliCheck.cliErrorDetail) }
+            }
             return { success: false, msg: cliCheck.error || '已保存的加密凭据验证未通过，请重新输入密码' }
           }
           needsReauthForTcSync = Boolean(uid)
@@ -2649,7 +3400,7 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
 
   static async verifyAutoCloudLive(): Promise<{
     success: boolean
-    code: 'NOT_ENABLED' | 'FOLDER_MISSING' | 'FOLDER_OK' | 'FOLDER_ERR' | 'CLI_MISSING' | 'LIVE_OK' | 'LIVE_OK_FRESH_PC' | 'LIVE_FAIL'
+    code: 'NOT_ENABLED' | 'FOLDER_MISSING' | 'FOLDER_OK' | 'FOLDER_ERR' | 'CLI_MISSING' | 'CLI_EPERM' | 'CLI_EXEC_FAIL' | 'LIVE_OK' | 'LIVE_OK_FRESH_PC' | 'LIVE_FAIL'
     remoteAppCount?: number
     params?: Record<string, string | number>
     msg: string
@@ -2679,7 +3430,7 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
     const cliPath = this.ensureCrCliReady(stateRoot)
     const verifyFreshPcDirectly = async (): Promise<{
       success: boolean
-      code: 'LIVE_OK_FRESH_PC' | 'LIVE_FAIL'
+      code: 'LIVE_OK_FRESH_PC' | 'CLI_MISSING' | 'CLI_EPERM' | 'CLI_EXEC_FAIL' | 'LIVE_FAIL'
       remoteAppCount?: number
       params?: Record<string, string | number>
       msg: string
@@ -2716,7 +3467,7 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
       }
       if (fs.existsSync(cliPath)) {
         const authRes = await this.runCrCliAuthStatus(stateRoot, provider)
-        if (authRes?.ok) {
+        if (authRes.ok) {
           return {
             success: true,
             code: 'LIVE_OK_FRESH_PC',
@@ -2724,11 +3475,19 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
             msg: '云端账号授权与配置就绪！本机尚无 Steam 存档缓存，后续直接启动游戏即可自动拉取/上传。'
           }
         }
+        if (authRes.cliErrorCode) {
+          return {
+            success: false,
+            code: authRes.cliErrorCode,
+            params: { detail: authRes.cliErrorDetail || '' },
+            msg: this.formatCrCliErrorMsg(authRes.cliErrorCode, authRes.cliErrorDetail)
+          }
+        }
         return {
           success: false,
           code: 'LIVE_FAIL',
-          params: { detail: authRes?.error || 'AUTH_FAILED' },
-          msg: `云端鉴权未通过：${authRes?.error || '请重新授权或检查网络代理'}`
+          params: { detail: authRes.error || 'AUTH_FAILED' },
+          msg: `云端鉴权未通过：${authRes.error || '请重新授权或检查网络代理'}`
         }
       }
       return {
@@ -2749,51 +3508,63 @@ public static setAccountGate(steamPath: string, enabled: boolean, ids: string[])
     }
 
     return await new Promise((resolve) => {
-      execFile(
-        cliPath,
-        ['scan-all', provider],
-        {
-          cwd: stateRoot,
-          timeout: 25000,
-          windowsHide: true,
-          env: { ...process.env, CR_STATE_DIR: stateRoot }
-        },
-        async (err, stdout, stderr) => {
-          try {
-            const lines = String(stdout || '').trim().split(/\r?\n/)
-            for (let i = lines.length - 1; i >= 0; i--) {
-              const line = lines[i].trim()
-              if (line.startsWith('{') && line.endsWith('}')) {
-                const j = JSON.parse(line)
-                if (j.success) {
-                  const cnt = Array.isArray(j.apps) ? j.apps.length : 0
-                  resolve({
-                    success: true,
-                    code: 'LIVE_OK',
-                    remoteAppCount: cnt,
-                    params: { count: cnt },
-                    msg: `已与云端实时握手成功！当前网盘中已存有 ${cnt} 款 Steam 游戏云存档记录。后续直接开关游戏即可自动同步。`
-                  })
+      try {
+        execFile(
+          cliPath,
+          ['scan-all', provider],
+          {
+            cwd: stateRoot,
+            timeout: 25000,
+            windowsHide: true,
+            env: { ...process.env, CR_STATE_DIR: stateRoot }
+          },
+          async (err, stdout, stderr) => {
+            try {
+              const lines = String(stdout || '').trim().split(/\r?\n/)
+              for (let i = lines.length - 1; i >= 0; i--) {
+                const line = lines[i].trim()
+                if (line.startsWith('{') && line.endsWith('}')) {
+                  const j = JSON.parse(line)
+                  if (j.success) {
+                    const cnt = Array.isArray(j.apps) ? j.apps.length : 0
+                    resolve({
+                      success: true,
+                      code: 'LIVE_OK',
+                      remoteAppCount: cnt,
+                      params: { count: cnt },
+                      msg: `已与云端实时握手成功！当前网盘中已存有 ${cnt} 款 Steam 游戏云存档记录。后续直接开关游戏即可自动同步。`
+                    })
+                    return
+                  }
+                  if (String(j.error || '').includes('No accounts found')) {
+                    resolve(await verifyFreshPcDirectly())
+                    return
+                  }
+                  resolve({ success: false, code: 'LIVE_FAIL', params: { detail: j.error || '' }, msg: j.error || '云端返回未就绪状态' })
                   return
                 }
-                if (String(j.error || '').includes('No accounts found')) {
-                  resolve(await verifyFreshPcDirectly())
-                  return
-                }
-                resolve({ success: false, code: 'LIVE_FAIL', params: { detail: j.error || '' }, msg: j.error || '云端返回未就绪状态' })
-                return
               }
-            }
-          } catch {}
-          const detail = String(stderr || stdout || err?.message || 'TIMEOUT').trim()
-          resolve({
-            success: false,
-            code: 'LIVE_FAIL',
-            params: { detail },
-            msg: `云端连接失败：${detail}`
-          })
-        }
-      )
+            } catch {}
+            const classified = this.classifyCrCliError(err, String(stderr || stdout || '').trim() || 'TIMEOUT')
+            console.warn('[CloudSaveService] verifyAutoCloudLive scan-all failed:', classified.code, classified.detail)
+            resolve({
+              success: false,
+              code: classified.code,
+              params: { detail: classified.detail },
+              msg: this.formatCrCliErrorMsg(classified.code, classified.detail)
+            })
+          }
+        )
+      } catch (syncErr: any) {
+        const classified = this.classifyCrCliError(syncErr)
+        console.warn('[CloudSaveService] verifyAutoCloudLive spawn threw:', classified.code, classified.detail)
+        resolve({
+          success: false,
+          code: classified.code,
+          params: { detail: classified.detail },
+          msg: this.formatCrCliErrorMsg(classified.code, classified.detail)
+        })
+      }
     })
   }
 
@@ -3333,27 +4104,27 @@ export function registerCloudSaveService() {
   })
 
   ipcMain.removeHandler('cloudsave:upload')
-  ipcMain.handle('cloudsave:upload', async (_e, accountId: string, appId: string, gameName: string) => {
-    return await CloudSaveService.uploadSave(accountId, appId, gameName)
+  ipcMain.handle('cloudsave:upload', async (_e, accountId: string, appId: string, gameName: string, saveSource?: SaveSourceId) => {
+    return await CloudSaveService.uploadSave(accountId, appId, gameName, saveSource)
   })
 
   ipcMain.removeHandler('cloudsave:download')
-  ipcMain.handle('cloudsave:download', async (_e, accountId: string, appId: string) => {
-    return await CloudSaveService.downloadSave(accountId, appId)
+  ipcMain.handle('cloudsave:download', async (_e, accountId: string, appId: string, saveSource?: SaveSourceId) => {
+    return await CloudSaveService.downloadSave(accountId, appId, saveSource)
   })
 
   ipcMain.removeHandler('cloudsave:manual-pack')
-  ipcMain.handle('cloudsave:manual-pack', async (_e, accountId: string, appId: string) => {
-    return await CloudSaveService.manualPack(accountId, appId)
+  ipcMain.handle('cloudsave:manual-pack', async (_e, accountId: string, appId: string, saveSource?: SaveSourceId) => {
+    return await CloudSaveService.manualPack(accountId, appId, saveSource)
   })
 
   ipcMain.removeHandler('cloudsave:manual-restore')
-  ipcMain.handle('cloudsave:manual-restore', async (_e, accountId: string, appId: string) => {
-    return await CloudSaveService.manualRestore(accountId, appId)
+  ipcMain.handle('cloudsave:manual-restore', async (_e, accountId: string, appId: string, saveSource?: SaveSourceId) => {
+    return await CloudSaveService.manualRestore(accountId, appId, saveSource)
   })
 
   ipcMain.removeHandler('cloudsave:delete')
-  ipcMain.handle('cloudsave:delete', async (_e, appId: string, options?: { scope?: DeleteSaveScope; accountId?: string }) => {
+  ipcMain.handle('cloudsave:delete', async (_e, appId: string, options?: { scope?: DeleteSaveScope; accountId?: string; saveSource?: SaveSourceId; sourceSubpath?: string }) => {
     return await CloudSaveService.deleteSave(appId, options)
   })
 

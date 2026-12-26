@@ -72,9 +72,15 @@
       class="flex-1 flex flex-col min-h-0 relative overflow-hidden z-10"
       :class="currentTheme === 'paper' || currentTheme === 'anime' || currentTheme === 'minimal' ? 'px-0' : 'px-8'"
     >
+      <!-- Keyed wrapper reuses Sidebar's exact 0.4s animate-fade-in (clean mount, zero stale-image flash) -->
+      <div
+        :key="discoveryStore.loadedTab"
+        class="flex-1 flex flex-col min-h-0"
+        :class="hasTabSwapped ? 'animate-fade-in' : ''"
+      >
       <!-- 指挥官专属共享游戏库温情横幅 (字号饱满标准，禁用 WAP 蚂蚁字) -->
       <div 
-        v-if="discoveryStore.activeTab === 'sharegame' && !isShareBannerDismissed" 
+        v-if="discoveryStore.loadedTab === 'sharegame' && !isShareBannerDismissed" 
         class="p-6 transition-all animate-fade-in flex flex-col gap-2 relative shrink-0"
         :class="[
           currentTheme === 'minimal' ? 'mx-7 mt-2 mb-2' : (currentTheme === 'paper' || currentTheme === 'anime' ? 'mx-5 mt-2 mb-2' : 'mb-4'),
@@ -83,7 +89,7 @@
           : currentTheme === 'paper'
             ? 'rounded-2xl bg-[#fffdf7]/95 border border-[rgba(90,78,56,0.13)] shadow-[0_6px_20px_-8px_rgba(62,54,38,0.12)]'
             : currentTheme === 'minimal'
-              ? 'rounded-2xl bg-[#0b101b]/78 backdrop-blur-2xl border border-white/18 shadow-[0_16px_40px_-8px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.22)]'
+              ? 'rounded-2xl bg-[#0b101b]/94 border border-white/18 shadow-[0_16px_36px_-8px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.22)]'
               : 'rounded-xl bg-gradient-to-r from-[#00f3ff]/10 via-[#00f3ff]/5 to-transparent border border-[#00f3ff]/20 shadow-[0_0_20px_rgba(0,243,255,0.06)]'
         ]"
       >
@@ -133,30 +139,6 @@
         >
           {{ t('discovery.shareBannerDesc') }}
         </p>
-      </div>
-
-      <!-- 加载状态指示器 -->
-      <div 
-        v-if="discoveryStore.isFetching" 
-        class="absolute inset-0 z-10 flex flex-col items-center justify-center backdrop-blur-sm"
-        :class="currentTheme === 'anime' ? 'bg-[#fff5f8]/60' : currentTheme === 'paper' ? 'bg-[#f4efe2]/75' : 'bg-[#090b10]/60'"
-      >
-        <div 
-          class="w-9 h-9 border-2 rounded-full animate-spin mb-3"
-          :class="currentTheme === 'anime' 
-            ? 'border-[#f5cbdc] border-t-[#ea8fb4]' 
-            : currentTheme === 'paper'
-              ? 'border-[#d4b77b]/50 border-t-[#667b48]'
-              : currentTheme === 'minimal' 
-                ? 'border-white/10 border-t-white' 
-                : 'border-white/10 border-t-white'"
-        ></div>
-        <span 
-          class="text-xs font-medium tracking-wider"
-          :class="currentTheme === 'anime' ? 'text-[#7a6b8c]' : currentTheme === 'paper' ? 'text-[#6b6251]' : 'text-white/60'"
-        >
-          {{ t('discovery.loading') || 'Loading...' }}
-        </span>
       </div>
 
       <!-- 核心 VirtualList 虚拟列表驱动海量卡片 -->
@@ -255,6 +237,31 @@
           <path stroke-linecap="round" stroke-linejoin="round" d="M20 13V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7m16 0v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-5m16 0h-2.586a1 1 0 0 0-.707.293l-2.414 2.414a1 1 0 0 1-.707.293h-3.172a1 1 0 0 1-.707-.293l-2.414-2.414A1 1 0 0 0 6.586 13H4"/>
         </svg>
         <span class="tracking-wider text-xs">{{ t('discovery.empty') }}</span>
+      </div>
+      </div>
+
+      <!-- 加载状态指示器（180ms 防抖，本地秒切不闪遮罩） -->
+      <div 
+        v-if="showLoadingOverlay" 
+        class="absolute inset-0 z-10 flex flex-col items-center justify-center"
+        :class="currentTheme === 'anime' ? 'bg-[#fff5f8]/78' : currentTheme === 'paper' ? 'bg-[#f4efe2]/85' : 'bg-[#090b10]/76'"
+      >
+        <div 
+          class="w-9 h-9 border-2 rounded-full animate-spin mb-3"
+          :class="currentTheme === 'anime' 
+            ? 'border-[#f5cbdc] border-t-[#ea8fb4]' 
+            : currentTheme === 'paper'
+              ? 'border-[#d4b77b]/50 border-t-[#667b48]'
+              : currentTheme === 'minimal' 
+                ? 'border-white/10 border-t-white' 
+                : 'border-white/10 border-t-white'"
+        ></div>
+        <span 
+          class="text-xs font-medium tracking-wider"
+          :class="currentTheme === 'anime' ? 'text-[#7a6b8c]' : currentTheme === 'paper' ? 'text-[#6b6251]' : 'text-white/60'"
+        >
+          {{ t('discovery.loading') || 'Loading...' }}
+        </span>
       </div>
     </div>
 
@@ -357,6 +364,9 @@ const staticTabs = computed(() => [
 
 const isDetailVisible = ref(false)
 const selectedItem = ref<any>(null)
+const hasTabSwapped = ref(false)
+const showLoadingOverlay = ref(false)
+let loadingDelayTimer: ReturnType<typeof setTimeout> | null = null
 
 // 提取精准 Steam AppID（支持运维手动发布的各层元数据提取），确保红黄牌与补丁提示 100% 触发
 const detailAppId = computed(() => {
@@ -410,7 +420,7 @@ const syncUserLibraryState = async () => {
 }
 
 const filteredDisplayList = computed(() => {
-  const isShareTab = discoveryStore.activeTab === 'sharegame'
+  const isShareTab = discoveryStore.loadedTab === 'sharegame'
   const result = discoveryStore.displayList.filter(item => {
     // 共享游戏卡片属于公共账号池，绝不因用户库状态被隐藏，保证全量可见
     if (isShareTab || item.type === 'sharegame' || item.basic?.type === 'sharegame') return true
@@ -428,6 +438,25 @@ const filteredDisplayList = computed(() => {
 
 watch(() => discoveryStore.displayList, (val) => {
 }, { immediate: true })
+
+watch(() => discoveryStore.isFetching, (fetching) => {
+  if (loadingDelayTimer) {
+    clearTimeout(loadingDelayTimer)
+    loadingDelayTimer = null
+  }
+  if (fetching) {
+    loadingDelayTimer = setTimeout(() => {
+      loadingDelayTimer = null
+      if (discoveryStore.isFetching) showLoadingOverlay.value = true
+    }, 180)
+  } else {
+    showLoadingOverlay.value = false
+  }
+}, { immediate: true })
+
+watch(() => discoveryStore.loadedTab, () => {
+  hasTabSwapped.value = true
+})
 
 const onCardAction = async (item: any) => {
   const rawItem = discoveryStore.rawList.find(r => r.id === item.id) || item
@@ -523,6 +552,10 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  if (loadingDelayTimer) {
+    clearTimeout(loadingDelayTimer)
+    loadingDelayTimer = null
+  }
   window.removeEventListener('resize', updateColumns)
   unsubLibUpdate?.()
 })

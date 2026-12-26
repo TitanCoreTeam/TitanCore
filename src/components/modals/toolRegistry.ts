@@ -10,6 +10,7 @@ export interface ToolDef {
   prefKey?: string // 显隐开关 key，若未定义或为空串则不在实验弹窗和库菜单中显示【显示/隐藏】开关
   serverKey: string
   nameKey: string
+  subtitleKey?: string // 可选副标题 i18n key
   icon: string
 }
 
@@ -37,5 +38,31 @@ export const TOOLS: ToolDef[] = [
     serverKey: 'asf',
     nameKey: 'settings.exp.tools.asf',
     icon: '⚡'
+  },
+  {
+    id: 'titan_patcher',
+    toolDir: 'TitanPatcher',
+    zipName: 'TitanPatcher.zip',
+    dirName: '',
+    exeRel: 'TitanPatcher.exe',
+    killImage: 'TitanPatcher.exe',
+    prefKey: '',
+    serverKey: 'patcher',
+    nameKey: 'settings.exp.tools.patcher',
+    subtitleKey: 'settings.exp.tools.patcherSub',
+    icon: '🧰'
+  },
+  {
+    id: 'titan_shield',
+    toolDir: 'TitanShield',
+    zipName: 'TitanShield.zip',
+    dirName: '',
+    exeRel: 'TitanShield.exe',
+    killImage: 'TitanShield.exe',
+    prefKey: '',
+    serverKey: 'shield',
+    nameKey: 'settings.exp.tools.shield',
+    subtitleKey: 'settings.exp.tools.shieldSub',
+    icon: '🛡️'
   }
 ]

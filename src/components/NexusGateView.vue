@@ -9,39 +9,28 @@
       <div 
         v-if="searchStore.isWarping" 
         class="absolute inset-0 z-50 pointer-events-none flex flex-col items-center justify-center"
-        :class="currentTheme === 'anime' ? 'bg-white/90 backdrop-blur-md' : (currentTheme === 'paper' ? 'bg-[#f4efe2]/92 backdrop-blur-md' : (currentTheme === 'minimal' ? 'bg-[#06080e]/95 backdrop-blur-md' : 'bg-[#020204]/95'))"
+        :class="currentTheme === 'anime' ? 'bg-white/94' : (currentTheme === 'paper' ? 'bg-[#f4efe2]/95' : (currentTheme === 'minimal' ? 'bg-[#06080e]/95' : 'bg-[#020204]/95'))"
       >
-        <div 
-          class="absolute inset-0 animate-scan-beam"
-          :class="currentTheme === 'anime' 
-            ? 'bg-[linear-gradient(to_bottom,transparent_0%,rgba(255,133,179,0.2)_50%,transparent_100%)]' 
-            : (currentTheme === 'paper'
-              ? 'bg-[linear-gradient(to_bottom,transparent_0%,rgba(102,123,72,0.14)_50%,transparent_100%)]'
-              : (currentTheme === 'minimal'
-                ? 'bg-[linear-gradient(to_bottom,transparent_0%,rgba(186,230,253,0.14)_50%,transparent_100%)]'
-                : 'bg-[linear-gradient(to_bottom,transparent_0%,rgba(0,243,255,0.15)_50%,transparent_100%)]'))"
-        ></div>
-        <div class="relative flex flex-col items-center gap-4">
-          <div 
-            class="w-16 h-16 border-2 rounded-full flex items-center justify-center"
-            :class="currentTheme === 'anime' 
-              ? 'border-[#ff85b3] shadow-[0_0_30px_rgba(255,133,179,0.6)]' 
-              : (currentTheme === 'paper'
-                ? 'border-[#667b48] shadow-sm'
-                : (currentTheme === 'minimal'
-                  ? 'border-[#bae6fd]/60 shadow-[0_0_24px_rgba(186,230,253,0.28)]'
-                  : 'border-[#00f3ff] shadow-[0_0_30px_rgba(0,243,255,0.6)]'))"
-          >
-             <div 
-               class="w-8 h-8 rounded-full animate-ping opacity-75"
-               :class="currentTheme === 'anime' ? 'bg-[#ff85b3]' : (currentTheme === 'paper' ? 'bg-[#667b48]' : (currentTheme === 'minimal' ? 'bg-[#bae6fd]' : 'bg-[#00f3ff]'))"
-             ></div>
+        <div class="relative flex flex-col items-center gap-6">
+          <!-- Gemini-style 6-dot progressive orbiting ring (compositor-only, unmounted once search finishes) -->
+          <div class="tc-gemini-orbit relative w-14 h-14 flex items-center justify-center" aria-hidden="true">
+            <span
+              v-for="(color, idx) in warpDotColors"
+              :key="idx"
+              class="absolute top-1/2 left-1/2 -ml-1 -mt-1"
+              :style="{ transform: `rotate(${idx * 60}deg) translateY(-20px)` }"
+            >
+              <span
+                class="tc-gemini-dot"
+                :style="{ backgroundColor: color, animationDelay: `${(idx * 0.14).toFixed(2)}s` }"
+              ></span>
+            </span>
           </div>
           <div 
-            class="font-code text-xs tracking-[0.4em] uppercase font-bold"
-            :class="currentTheme === 'anime' ? 'text-[#ff66b2]' : (currentTheme === 'paper' ? 'text-[#56693b]' : (currentTheme === 'minimal' ? 'text-[#e0f2fe]' : 'text-[#00f3ff]'))"
+            class="font-code text-xs tracking-[0.38em] uppercase font-bold"
+            :class="currentTheme === 'anime' ? 'text-[#e05697]' : (currentTheme === 'paper' ? 'text-[#56693b]' : (currentTheme === 'minimal' ? 'text-[#e0f2fe]' : 'text-[#00f3ff]'))"
           >
-            UPLINKING MATRIX...
+            SEARCHING...
           </div>
         </div>
       </div>
@@ -71,22 +60,15 @@
             <div class="mb-12 transition-all duration-500">
                  <h1 class="font-black mb-4 uppercase transition-all duration-500 font-sans" 
                      :class="currentTheme === 'anime'
-                       ? 'text-6xl tracking-tighter ' + (searchMode === 'LOCAL' 
-                           ? 'text-[#00b4d8] drop-shadow-[0_4px_16px_rgba(0,180,216,0.35)]' 
-                           : 'bg-gradient-to-r from-[#ff6b9d] via-[#a855f7] to-[#4deeea] bg-clip-text text-transparent drop-shadow-[0_4px_18px_rgba(255,107,157,0.35)]')
+                       ? 'text-6xl tracking-tighter bg-gradient-to-r from-[#ff6b9d] via-[#a855f7] to-[#4deeea] bg-clip-text text-transparent drop-shadow-[0_4px_18px_rgba(255,107,157,0.35)]'
                        : (currentTheme === 'paper'
-                         ? 'text-4xl sm:text-5xl tracking-tight font-bold ' + (searchMode === 'LOCAL' ? 'text-[#3e635b]' : 'text-[#353024]')
+                         ? 'text-4xl sm:text-5xl tracking-tight font-bold text-[#353024]'
                          : (currentTheme === 'minimal'
-                           ? 'text-5xl sm:text-6xl tracking-tight font-bold ' + (searchMode === 'LOCAL' ? 'text-[#bae6fd]/75' : 'bg-gradient-to-b from-white via-[#f0f9ff] to-[#bae6fd] bg-clip-text text-transparent')
-                           : 'text-6xl tracking-tighter ' + (searchMode === 'LOCAL' ? 'text-transparent [-webkit-text-stroke:1px_#00f3ff] opacity-60' : 'text-[#00f3ff]')))"
+                           ? 'text-5xl sm:text-6xl tracking-tight font-bold bg-gradient-to-b from-white via-[#f0f9ff] to-[#bae6fd] bg-clip-text text-transparent'
+                           : 'text-6xl tracking-tighter text-[#00f3ff]'))"
                      :style="currentTheme !== 'anime' && currentTheme !== 'paper' && currentTheme !== 'minimal' ? 'text-shadow: 0 0 30px rgba(0,243,255,0.4);' : ''">
-                     {{ searchMode === 'LOCAL' ? t('nexus.localVaultTitle') : t('nexus.globalSearchTitle') }}
+                     {{ t('nexus.globalSearchTitle') }}
                  </h1>
-                 <div
-                   v-if="currentTheme === 'paper'"
-                   class="h-1.5 w-36 mx-auto rounded-full opacity-85"
-                   :style="{ background: searchMode === 'LOCAL' ? 'linear-gradient(125deg, #5b827a 0%, #83a895 100%)' : 'linear-gradient(125deg, #d4b77b 0%, #667b48 100%)' }"
-                 ></div>
             </div>
 
             <div class="w-full max-w-3xl relative group">
@@ -95,9 +77,9 @@
                   :class="currentTheme === 'anime'
                     ? 'bg-white/95 border-2 border-[#ffc2d9] shadow-[0_12px_36px_rgba(255,140,185,0.22)] ring-4 ring-pink-50/70 hover:border-[#ff85b3] focus-within:border-[#ff85b3] focus-within:ring-pink-100/75'
                     : (currentTheme === 'paper'
-                      ? 'bg-[#fffdf7]/95 border border-[rgba(90,78,56,0.18)] shadow-[0_12px_36px_rgba(62,54,38,0.10)] focus-within:border-[#667b48] focus-within:ring-4 focus-within:ring-[#f2dfb4]/60 backdrop-blur-xl'
+                      ? 'bg-[#fffdf7]/96 border border-[rgba(90,78,56,0.18)] shadow-[0_12px_32px_rgba(62,54,38,0.10)] focus-within:border-[#667b48] focus-within:ring-4 focus-within:ring-[#f2dfb4]/60'
                       : (currentTheme === 'minimal'
-                        ? 'bg-[#0b101b]/75 border border-white/22 shadow-[0_20px_50px_rgba(0,0,0,0.72),inset_0_1.5px_1px_rgba(255,255,255,0.36)] focus-within:border-white/50 backdrop-blur-3xl'
+                        ? 'bg-[#0b101b]/94 border border-white/22 shadow-[0_16px_36px_rgba(0,0,0,0.68),inset_0_1.5px_1px_rgba(255,255,255,0.36)] focus-within:border-white/50'
                         : 'bg-black/80 border border-white/20 shadow-[0_0_30px_rgba(0,243,255,0.1)] group-hover:shadow-[0_0_50px_rgba(0,243,255,0.3)]'))"
                 >
                     <input 
@@ -105,10 +87,12 @@
                         ref="searchInputRef"
                         v-model="searchQuery" 
                         @keyup.enter.prevent="handleSearchAction"
+                        @keydown.up.prevent="stepHistory(1)"
+                        @keydown.down.prevent="stepHistory(-1)"
+                        @input="historyIndex = -1"
+                        @contextmenu.prevent="handleRightClickPaste(false)"
                         type="text" 
-                        :placeholder="searchMode === 'LOCAL' 
-                            ? t('nexus.localPlaceholder') 
-                            : t('nexus.globalPlaceholder')" 
+                        :placeholder="t('nexus.globalPlaceholder')" 
                         class="flex-1 bg-transparent border-none text-xl px-8 py-3.5 focus:outline-none transition-all" 
                         :class="currentTheme === 'anime'
                           ? 'font-bold text-[#4a3240] placeholder:text-[#b594a5] font-sans'
@@ -121,26 +105,18 @@
                     <button 
                         type="button"
                         @click.prevent="handleSearchAction" 
-                        @contextmenu.prevent="toggleSearchMode"
+                        @contextmenu.prevent="handleRightClickPaste(true)"
                         :class="currentTheme === 'anime'
-                          ? (searchMode === 'LOCAL' 
-                              ? 'bg-gradient-to-r from-[#ff98c3] to-[#c4b5fd] text-white border border-white/75 shadow-[0_6px_20px_rgba(196,181,253,0.42)] font-bold'
-                              : 'bg-gradient-to-r from-[#ff7eb3] via-[#ff94c2] to-[#ffb1d2] text-white border border-white/75 shadow-[0_6px_20px_rgba(255,133,179,0.42)] hover:shadow-[0_8px_25px_rgba(255,133,179,0.55)] font-bold')
+                          ? 'bg-gradient-to-r from-[#ff7eb3] via-[#ff94c2] to-[#ffb1d2] text-white border border-white/75 shadow-[0_6px_20px_rgba(255,133,179,0.42)] hover:shadow-[0_8px_25px_rgba(255,133,179,0.55)] font-bold'
                           : (currentTheme === 'paper'
-                            ? (searchMode === 'LOCAL'
-                                ? 'bg-[#5b827a] hover:bg-[#4b6f68] text-[#fffdf7] border border-[#4b6f68]/20 shadow-sm font-semibold'
-                                : 'bg-[#667b48] hover:bg-[#56693b] text-[#fffdf7] border border-[#56693b]/20 shadow-sm font-semibold')
+                            ? 'bg-[#667b48] hover:bg-[#56693b] text-[#fffdf7] border border-[#56693b]/20 shadow-sm font-semibold'
                             : (currentTheme === 'minimal'
-                              ? (searchMode === 'LOCAL'
-                                  ? 'bg-white/12 border border-white/35 text-white font-bold hover:bg-white/18'
-                                  : 'bg-gradient-to-br from-white to-[#bae6fd] text-[#050811] border border-white/80 font-bold shadow-[0_6px_24px_rgba(186,230,253,0.22)] hover:brightness-105')
-                              : (searchMode === 'LOCAL' 
-                                  ? 'bg-[#00f3ff]/10 border-2 border-[#00f3ff] text-[#00f3ff] shadow-[0_0_20px_rgba(0,243,255,0.2)] font-black' 
-                                  : 'bg-[#00f3ff] border-2 border-[#00f3ff] text-black shadow-[0_0_15px_rgba(0,243,255,0.4)] font-black')))"
+                              ? 'bg-gradient-to-br from-white to-[#bae6fd] text-[#050811] border border-white/80 font-bold shadow-[0_6px_24px_rgba(186,230,253,0.22)] hover:brightness-105'
+                              : 'bg-[#00f3ff] border-2 border-[#00f3ff] text-black shadow-[0_0_15px_rgba(0,243,255,0.4)] font-black'))"
                         class="px-10 py-4 rounded-full hover:scale-105 transition-all duration-300 text-lg tracking-widest relative overflow-hidden cursor-pointer"
                     >
-                        <span :key="searchMode" :class="{'animate-pulse': searchMode === 'LOCAL'}" class="block">
-                            {{ searchMode === 'LOCAL' ? t('nexus.localBtn') : t('nexus.searchBtn') }}
+                        <span class="block">
+                            {{ t('nexus.searchBtn') }}
                         </span>
                     </button>
                 </div>
@@ -156,19 +132,109 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import { useSearchStore } from '../stores/searchStore';
 import { useTheme } from '../composables/useTheme';
+import { tcToast } from '../utils/tcToast';
 import { t } from '../i18n';
 import SearchResult from './SearchResult.vue'; 
 
+const HISTORY_KEY = 'tc_nexus_search_history_v1';
+const MAX_HISTORY = 3;
+const STEAM_URL_RE = /(?:https?:\/\/)?(?:store\.steampowered\.com\/app|steamdb\.info\/app)\/(\d{3,10})(?:[/?#]|$)/i;
+
 const { currentTheme } = useTheme();
+const warpDotColors = computed(() => {
+  if (currentTheme.value === 'anime') {
+    return ['#ff7eb3', '#f472b6', '#fb7185', '#c084fc', '#60a5fa', '#38bdf8'];
+  }
+  if (currentTheme.value === 'paper') {
+    return ['#667b48', '#849b5c', '#d4a147', '#b8893a', '#5b827a', '#8c764c'];
+  }
+  if (currentTheme.value === 'minimal') {
+    return ['#ffffff', '#e0f2fe', '#bae6fd', '#7dd3fc', '#cbd5e1', '#f0f9ff'];
+  }
+  // Classic Dark: cyber cyan spectrum
+  return ['#00f3ff', '#22f7ff', '#67faff', '#00d9e8', '#38f5ff', '#a5fcff'];
+});
 const searchStore = useSearchStore();
-const searchQuery = ref('')
-const searchMode = ref<'GLOBAL' | 'LOCAL'>('GLOBAL');
+const searchQuery = ref('');
+const historyIndex = ref(-1);
 const searchInputRef = ref<HTMLInputElement | null>(null);
 
-const toggleSearchMode = () => (searchMode.value = searchMode.value === 'GLOBAL' ? 'LOCAL' : 'GLOBAL');
+const loadSearchHistory = (): string[] => {
+  try {
+    const raw = localStorage.getItem(HISTORY_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((x: any) => String(x || '').trim()).filter(Boolean).slice(0, MAX_HISTORY);
+  } catch {
+    return [];
+  }
+};
+
+const pushSearchHistory = (kw: string) => {
+  const clean = kw.trim();
+  if (!clean) return;
+  const next = [clean, ...loadSearchHistory().filter(item => item !== clean)].slice(0, MAX_HISTORY);
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+  } catch {}
+};
+
+const extractClipboardQuery = (raw: string): string => {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const m = trimmed.match(STEAM_URL_RE);
+  return m ? m[1] : trimmed;
+};
+
+const moveCaretToEnd = () => {
+  nextTick(() => {
+    const el = searchInputRef.value;
+    if (!el) return;
+    el.focus();
+    const len = el.value.length;
+    try { el.setSelectionRange(len, len); } catch {}
+  });
+};
+
+const stepHistory = (dir: 1 | -1) => {
+  const list = loadSearchHistory();
+  if (list.length === 0) return;
+  if (dir === 1) {
+    if (historyIndex.value < list.length - 1) historyIndex.value++;
+  } else {
+    if (historyIndex.value <= 0) {
+      historyIndex.value = -1;
+      searchQuery.value = '';
+      return;
+    }
+    historyIndex.value--;
+  }
+  searchQuery.value = list[historyIndex.value] || '';
+  moveCaretToEnd();
+};
+
+const handleRightClickPaste = async (autoSearch: boolean) => {
+  try {
+    if (!navigator?.clipboard?.readText) {
+      tcToast(t('nexus.pasteReadFail'), '', 'warning');
+      return;
+    }
+    const q = extractClipboardQuery((await navigator.clipboard.readText()) || '');
+    if (!q) {
+      tcToast(t('nexus.pasteEmpty'), '', 'info');
+      return;
+    }
+    historyIndex.value = -1;
+    searchQuery.value = q;
+    if (autoSearch) handleSearchAction();
+    else moveCaretToEnd();
+  } catch {
+    tcToast(t('nexus.pasteReadFail'), '', 'warning');
+  }
+};
 
 const focusInput = () => {
   setTimeout(() => {
@@ -177,11 +243,23 @@ const focusInput = () => {
 };
 
 const handleSearchAction = () => {
-    const kw = searchQuery.value.trim();
-    if (kw) {
-        searchStore.doSearch(kw);
-    }
+  const kw = searchQuery.value.trim();
+  if (!kw) return;
+  pushSearchHistory(kw);
+  historyIndex.value = -1;
+  searchQuery.value = '';
+  searchStore.doSearch(kw);
 };
+
+watch(() => searchStore.hasSearched, (has) => {
+  if (!has) {
+    searchQuery.value = '';
+    historyIndex.value = -1;
+    nextTick(() => {
+      searchInputRef.value?.focus();
+    });
+  }
+});
 
 onMounted(() => {
     window.addEventListener('titan-navigate-search', focusInput);
@@ -202,14 +280,5 @@ onUnmounted(() => {
 .warp-fade-enter-from,
 .warp-fade-leave-to {
   opacity: 0;
-}
-
-@keyframes scan-beam {
-  0% { transform: translateY(-100%); }
-  100% { transform: translateY(100%); }
-}
-
-.animate-scan-beam {
-  animation: scan-beam 1.2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 </style>

@@ -90,7 +90,9 @@ export class Db {
       this.db = new Database(this.dbPath, { fileMustExist: false })
       this.db.pragma('journal_mode = WAL')
       this.db.pragma('synchronous = NORMAL')
-      this.db.pragma('temp_store = MEMORY')
+      this.db.pragma('temp_store = FILE')
+      this.db.pragma('cache_size = -8000')
+      this.db.pragma('mmap_size = 33554432')
       this.db.pragma('busy_timeout = 10000')
 
       this.initSchema()
@@ -221,6 +223,11 @@ export class Db {
   static checkpoint() {
     if (!this.db) return
     try { this.db.pragma('wal_checkpoint(TRUNCATE)') } catch {}
+  }
+
+  static shrinkMemory() {
+    if (!this.db?.open) return
+    try { this.db.pragma('shrink_memory') } catch {}
   }
 
   static close() {

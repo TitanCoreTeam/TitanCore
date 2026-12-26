@@ -9,7 +9,7 @@
   >
 
     <header 
-      class="flex-shrink-0 h-16 px-6 lg:px-10 flex items-center justify-between border-b backdrop-blur-xl z-50 transition-colors"
+      class="flex-shrink-0 h-16 px-6 lg:px-10 flex items-center justify-between border-b z-50 transition-colors"
       :class="currentTheme === 'paper' ? 'border-[#5a4e38]/12 bg-[#fffdf7]/90 text-[#353024]' : currentTheme === 'anime' ? 'border-[#ffd6e7] bg-white/85 text-[#4a3240]' : 'border-white/[0.05] bg-[#020204]/90 text-white'"
     >
       <div class="flex items-center gap-6">
@@ -225,7 +225,7 @@
     </div>
 
     <Teleport to="body">
-    <div v-if="showSummary" class="fixed inset-0 z-[999] backdrop-blur-sm flex items-center justify-center animate-fade-in" :class="currentTheme === 'paper' ? 'bg-[#353024]/30' : 'bg-black/60'" @click.self="showSummary = false">
+    <div v-if="showSummary" class="fixed inset-0 z-[999] flex items-center justify-center animate-fade-in" :class="currentTheme === 'paper' ? 'bg-[#353024]/38' : 'bg-black/70'" @click.self="showSummary = false">
       <div 
         class="p-8 max-w-md w-full mx-4 relative rounded-2xl border shadow-2xl transition-all"
         :class="currentTheme === 'paper' ? 'bg-[#fffdf7] border-[#5a4e38]/15 shadow-[0_24px_60px_-14px_rgba(62,54,38,0.22)] text-[#353024]' : currentTheme === 'anime' ? 'bg-white/95 border-2 border-[#ffc2d9] text-[#4a3240]' : (currentTheme === 'minimal' ? 'bg-[#0b101b]/95 border-white/20 text-white shadow-[0_20px_60px_rgba(0,0,0,0.85)]' : 'bg-[#0a0a0f] border-white/10 text-white')"

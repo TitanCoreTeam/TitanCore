@@ -407,14 +407,4 @@ export function registerEngineService() {
       return []
     }
   })
-
-  ipcMain.removeHandler('ost:open-media')
-  ipcMain.handle('ost:open-media', async () => {
-    try {
-      return await SteamLaunchService.openSteamMedia()
-    } catch (e: any) {
-      console.error('[EngineService] ost:open-media 异常:', e)
-      return { success: false, error: TitanProtocol.translateError(e, 'ERR_OPEN_MEDIA_FAILED') }
-    }
-  })
 }

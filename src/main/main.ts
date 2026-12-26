@@ -5,11 +5,18 @@ import fs from 'fs/promises'
 import fsSync from 'fs'
 import { Db } from './db'
 import { GatewayService } from './services/GatewayService'
-import { initCore, syncProfile } from './services/core'
+import { initCore, syncProfile, launchTitanGame } from './services/core'
 import { SteamLaunchService } from './services/SteamLaunchService'
 import { CoverPackService } from './services/CoverPackService'
 import { Logger } from './utils/logger'
+import { WinNative } from './utils/winNative'
+import { TitanProtocol } from './services/TitanProtocol'
+import { ModeSwitchService } from './services/ModeSwitchService'
+import { DownloadService } from './services/DownloadService'
 import axios from 'axios'
+import { installSystemCaCertificates } from './utils/systemTls'
+
+installSystemCaCertificates()
 
 const isDev = !app.isPackaged
 
@@ -19,7 +26,7 @@ let isQuitting = false
 
 interface TitanDeepLinkPayload {
   appId: string
-  action: 'deploy' | 'install'
+  action: 'deploy' | 'install' | 'launch'
 }
 
 let pendingDeepLink: TitanDeepLinkPayload | null = null
@@ -34,7 +41,7 @@ function parseTitanDeepLinkFromArgv(argv: string[]): TitanDeepLinkPayload | null
       const parsed = new URL(raw)
       if (parsed.protocol !== 'titancore:') continue
       const action = (parsed.hostname || parsed.pathname.replace(/^\/+/, '')).toLowerCase()
-      if (action !== 'deploy' && action !== 'install') continue
+      if (action !== 'deploy' && action !== 'install' && action !== 'launch') continue
       let appId = (parsed.searchParams.get('appid') || '').trim()
       if (!appId) {
         const pathMatch = parsed.pathname.match(/\/(\d{3,10})(?:\/|$)/)
@@ -59,6 +66,17 @@ function enqueueOrDispatchDeepLink(argv: string[]) {
   lastDeepLinkAppId = payload.appId
   lastDeepLinkTime = now
   Logger.info('Main', `收到协议指令: titancore://${payload.action}?appid=${payload.appId}`)
+
+  if (payload.action === 'launch') {
+    launchTitanGame(payload.appId)
+      .then((res) => {
+        Logger.info('Main', `协议启动游戏 ${payload.appId} 结果:`, res)
+      })
+      .catch((err) => {
+        Logger.error('Main', `协议启动游戏 ${payload.appId} 异常:`, err)
+      })
+    return
+  }
 
   if (hasConsumedDeepLink && win && !win.isDestroyed()) {
     win.webContents.send('titan:deep-link', payload)
@@ -96,7 +114,9 @@ if (!gotTheLock) {
 } else {
   app.on('second-instance', (_event, argv) => {
     Logger.info('Main', '收到 second-instance 唤醒信号, winExists =', !!win, 'isDestroyed =', win ? win.isDestroyed() : 'N/A', 'isVisible =', win && !win.isDestroyed() ? win.isVisible() : 'N/A', 'argv =', argv)
+    const deepLink = parseTitanDeepLinkFromArgv(argv)
     enqueueOrDispatchDeepLink(argv)
+    if (deepLink?.action === 'launch') return
     if (win) {
       if (win.isMinimized()) win.restore()
       if (!parseTitanDeepLinkFromArgv(argv) && Db.get<boolean>('pref_launch_enhance') && !win.isDestroyed()) {
@@ -182,14 +202,6 @@ function createTray() {
         if (logFile) shell.showItemInFolder(logFile)
       }
     },
-    {
-      label: 'Steam 录屏与截图',
-      click: () => {
-        SteamLaunchService.openSteamMedia().catch((err) => {
-          console.error('[Tray] 打开 Steam 录屏与截图失败:', err)
-        })
-      }
-    },
     { type: 'separator' },
     {
       label: '彻底退出',
@@ -267,6 +279,7 @@ function registerGlobalIPC() {
   ipcMain.handle('sys:set-window-bg', (_event, color: string) => {
     if (win && !win.isDestroyed() && typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color)) {
       try {
+        Db.set('window_bg_color', color)
         win.setBackgroundColor(color)
       } catch {}
     }
@@ -413,7 +426,7 @@ function registerGlobalIPC() {
 
   ipcMain.handle('sys:redeem-cores', async (_event, score: number, amount: number, gameId?: string) => {
     const config = Db.get<any>('app_seed_config')
-    const serverUrl = config?.serverUrl || Db.get<any>('app_settings')?.serverUrl || ''
+    const serverUrl = config?.serverUrl || Db.get<any>('app_settings')?.serverUrl || process.env.TITAN_NODE_1 || ''
     return await GatewayService.redeemCores(score, amount, serverUrl, gameId || 'default')
   })
 
@@ -426,7 +439,7 @@ function registerGlobalIPC() {
 
   ipcMain.handle('badab:claim-victory', async (_event, route: 'justice' | 'corruption', durationSeconds: number, starYear: number) => {
     const config = Db.get<any>('app_seed_config')
-    const serverUrl = config?.serverUrl || Db.get<any>('app_settings')?.serverUrl || ''
+    const serverUrl = config?.serverUrl || Db.get<any>('app_settings')?.serverUrl || process.env.TITAN_NODE_1 || ''
     const res = await GatewayService.claimBadabVictory(route, durationSeconds, starYear, serverUrl)
     if (res?.success && (res.data?.status === 'SUCCESS' || res.data?.status === 'ALREADY_CLAIMED')) {
       await syncProfile().catch(() => {})
@@ -466,6 +479,9 @@ async function createWindow(isFirstLaunch: boolean) {
   // 坐标可用性探针：若上次记录的副屏被拔除，回退为屏幕居中
   const hasValidPosition = isPositionVisible(bounds?.x, bounds?.y)
 
+  const savedBg = Db.get<string>('window_bg_color')
+  const initialBg = (typeof savedBg === 'string' && /^#[0-9a-fA-F]{6}$/.test(savedBg)) ? savedBg : '#04060b'
+
   win = new BrowserWindow({
     width: bounds?.width || defaultWidth,
     height: bounds?.height || defaultHeight,
@@ -477,7 +493,7 @@ async function createWindow(isFirstLaunch: boolean) {
     // 使用纯粹的 frame: false 无边框模式，避免与 titleBarStyle: 'hidden' 叠加引发 Win11 最小化闪烁
     show: false,
     icon: appIcon,
-    backgroundColor: '#04060b',
+    backgroundColor: initialBg,
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -512,6 +528,35 @@ async function createWindow(isFirstLaunch: boolean) {
   win.once('ready-to-show', () => {
     Logger.info('Window', '触发 ready-to-show 事件')
     setTimeout(() => showMainWindow('ready-to-show-fallback'), 1500)
+  })
+
+  let trayTrimTimer: ReturnType<typeof setTimeout> | null = null
+  const clearTrayTrimTimer = () => {
+    if (trayTrimTimer) {
+      clearTimeout(trayTrimTimer)
+      trayTrimTimer = null
+    }
+  }
+  win.on('show', clearTrayTrimTimer)
+  win.on('hide', () => {
+    clearTrayTrimTimer()
+    trayTrimTimer = setTimeout(async () => {
+      trayTrimTimer = null
+      if (!win || win.isDestroyed() || win.isVisible() || isQuitting) return
+      if (TitanProtocol.hasActiveDeployment() || ModeSwitchService.isBusy()) return
+      if (await DownloadService.hasActiveTasks()) return
+      // Re-check visibility/state after awaiting aria2 RPC
+      if (!win || win.isDestroyed() || win.isVisible() || isQuitting) return
+      if (TitanProtocol.hasActiveDeployment() || ModeSwitchService.isBusy()) return
+      try {
+        Db.shrinkMemory()
+        const childPids = app.getAppMetrics().map(m => m.pid)
+        const trimmed = WinNative.trimWorkingSet(childPids)
+        Logger.info('Memory', `Tray idle trim finished: processes=${trimmed}, trackedPids=${childPids.length}`)
+      } catch (err: any) {
+        Logger.warn('Memory', 'Tray idle trim failed:', err?.message || err)
+      }
+    }, 5000)
   })
 
   win.on('close', (e) => {
@@ -564,7 +609,7 @@ async function createWindow(isFirstLaunch: boolean) {
     Logger.info('Window', '生产页面 loadFile 调用返回')
   }
 
-  win.on('closed', () => (win = null))
+  win.on('closed', () => { clearTrayTrimTimer(); win = null })
 }
 
 protocol.registerSchemesAsPrivileged([

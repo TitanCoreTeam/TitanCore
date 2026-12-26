@@ -4,7 +4,7 @@
     <Transition name="share-modal">
       <div 
         v-if="visible" 
-        class="fixed inset-0 z-50 flex items-center justify-center p-6 backdrop-blur-md select-none"
+        class="fixed inset-0 z-50 flex items-center justify-center p-6 select-none"
         :class="currentTheme === 'paper' ? 'bg-[#353024]/30' : 'bg-black/80'"
         @click.self="emit('close')"
       >
@@ -624,7 +624,7 @@
         <!-- 面向 LV0/LV1 用户的真诚自费说明弹窗 (绝无商业套路) -->
         <div 
           v-if="showSponsorModal" 
-          class="fixed inset-0 z-[60] flex items-center justify-center backdrop-blur-sm p-4 animate-fade-in"
+          class="fixed inset-0 z-[60] flex items-center justify-center p-4 animate-fade-in"
           :class="currentTheme === 'paper' ? 'bg-[#353024]/30' : 'bg-black/80'"
           @click.self="showSponsorModal = false"
         >

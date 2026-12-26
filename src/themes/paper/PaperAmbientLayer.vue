@@ -19,7 +19,7 @@
 
 <script setup lang="ts">
 import { ref, watch, nextTick, onMounted, onUnmounted } from 'vue'
-import sceneryUrl from '../../assets/themes/paper_idle_scenery.jpg'
+import sceneryUrl from '../../assets/themes/paper_idle_scenery.webp'
 
 const props = defineProps<{
   activeView: string
@@ -185,7 +185,8 @@ function isSleepBlocked(): boolean {
     props.performanceMode ||
     props.activeView === 'hajimi_beat' ||
     (props.activeView === 'transmissions' && !!props.isBusy) ||
-    document.hidden
+    document.hidden ||
+    !document.hasFocus()
   )
 }
 
@@ -261,10 +262,25 @@ function onWindowResize() {
 }
 
 function onVisibilityChange() {
-  if (document.hidden) {
+  if (document.hidden || !document.hasFocus()) {
     clearIdleTimeout()
     stopSceneryLoop()
   } else if (isSleeping.value && !props.performanceMode && !sceneryRaf) {
+    syncCanvasSizes()
+    sceneryRaf = requestAnimationFrame(stepScenery)
+  } else {
+    scheduleIdleSleep(true)
+  }
+}
+
+function onWindowBlur() {
+  clearIdleTimeout()
+  stopSceneryLoop()
+}
+
+function onWindowFocus() {
+  if (document.hidden) return
+  if (isSleeping.value && !props.performanceMode && !sceneryRaf) {
     syncCanvasSizes()
     sceneryRaf = requestAnimationFrame(stepScenery)
   } else {
@@ -308,6 +324,8 @@ onMounted(() => {
   window.addEventListener('wheel', handleWake, { passive: true })
   window.addEventListener('keydown', onWindowKeyDown)
   window.addEventListener('resize', onWindowResize, { passive: true })
+  window.addEventListener('blur', onWindowBlur)
+  window.addEventListener('focus', onWindowFocus)
   document.addEventListener('visibilitychange', onVisibilityChange)
 
   scheduleIdleSleep(true)
@@ -321,6 +339,8 @@ onUnmounted(() => {
   window.removeEventListener('wheel', handleWake)
   window.removeEventListener('keydown', onWindowKeyDown)
   window.removeEventListener('resize', onWindowResize)
+  window.removeEventListener('blur', onWindowBlur)
+  window.removeEventListener('focus', onWindowFocus)
   document.removeEventListener('visibilitychange', onVisibilityChange)
 
   stopSceneryLoop()

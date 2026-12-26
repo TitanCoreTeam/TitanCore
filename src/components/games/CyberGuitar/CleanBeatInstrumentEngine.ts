@@ -73,7 +73,7 @@ export const GUITAR_TUNINGS: TuningConfig[] = [
 /**
  * 产生平滑软削波失真曲线 (模拟真空管吉他过载踏板 Overdrive / Distortion)
  */
-function makeDistortionCurve(amount = 25): Float32Array {
+function makeDistortionCurve(amount = 25): Float32Array<ArrayBuffer> {
   const k = amount;
   const n_samples = 44100;
   const curve = new Float32Array(n_samples);
@@ -94,7 +94,7 @@ export class KineticAudioEngine {
 
   public toneMode: GuitarToneMode = 'ambient';
 
-  private distortionCurve: Float32Array;
+  private distortionCurve: Float32Array<ArrayBuffer>;
 
   constructor() {
     this.distortionCurve = makeDistortionCurve(35);

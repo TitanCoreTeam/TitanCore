@@ -41,6 +41,7 @@ export class DownloadService {
   private static rpcSecret = ''
   private static isShuttingDown = false
   private static syncTimer: NodeJS.Timeout | null = null
+  private static lastWasEmpty = false
   private static guardTimer: NodeJS.Timeout | null = null
   private static engineStartTime = 0
   private static readonly PROTECTION_PERIOD_MS = 15000
@@ -421,6 +422,9 @@ export class DownloadService {
 
       this.broadcast('download:registry-init', fullTasks)
       if (!app.isPackaged) console.log(`[DownloadService] 广播 REGISTRY_INIT: ${fullTasks.length} 个任务`)
+      if (this.taskRegistry.size > 0) {
+        this.startSyncLoop()
+      }
     } catch (e) {
       console.error('[DownloadService] 广播当前任务失败:', e)
     }
@@ -438,7 +442,6 @@ export class DownloadService {
       this.isReconnectingWs = false
       if (!app.isPackaged) console.log('[DownloadService] WebSocket 已连接')
       this.rpcCall('aria2.purgeDownloadResult').catch(() => {})
-      this.startSyncLoop()
 
       setTimeout(() => {
         if (!app.isPackaged) console.log('[DownloadService] 延迟广播：开始同步 Aria2 任务状态...')
@@ -496,10 +499,31 @@ export class DownloadService {
     }
   }
 
-  private static startSyncLoop() {
+  static async hasActiveTasks(): Promise<boolean> {
+    if (!this.ariaProcess || this.ariaProcess.killed) return false
+    try {
+      const active = await this.rpcCall('aria2.tellActive') as unknown[]
+      return Array.isArray(active) && active.length > 0
+    } catch {
+      return false
+    }
+  }
+
+  private static startSyncLoop(initialDelay = 1000) {
     this.stopSyncLoop()
 
     const tick = async () => {
+      if (this.isShuttingDown) return
+      if (this.taskRegistry.size === 0) {
+        if (!this.lastWasEmpty) {
+          this.broadcast('download:task-update', [])
+          this.broadcast('download:global-speed', 0)
+          this.lastWasEmpty = true
+        }
+        this.syncTimer = null
+        return
+      }
+      this.lastWasEmpty = false
       let nextDelay = 1000
       try {
         const [active, waiting, stopped] = await Promise.all([
@@ -546,9 +570,9 @@ export class DownloadService {
         this.broadcast('download:task-update', updateList)
         this.broadcast('download:global-speed', globalSpeed)
 
-        // 自适应降频：无活跃或排队任务时拉长至 4000ms，节约空闲 CPU 与 IPC 唤醒开销
+        // Adaptive backoff: poll at 1000ms for active/waiting tasks, 15000ms when only paused/completed records remain
         const hasActiveTasks = active.length > 0 || waiting.length > 0
-        nextDelay = hasActiveTasks ? 1000 : 4000
+        nextDelay = hasActiveTasks ? 1000 : 15000
       } catch (e) {
         if (!app.isPackaged) console.warn('[DownloadService] 同步循环异常:', e)
         nextDelay = 3000
@@ -559,7 +583,7 @@ export class DownloadService {
       }
     }
 
-    this.syncTimer = setTimeout(tick, 1000)
+    this.syncTimer = setTimeout(tick, initialDelay)
   }
 
   private static stopSyncLoop() {
@@ -686,7 +710,7 @@ export class DownloadService {
       addedAt: Date.now()
     })
 
-    this.startSyncLoop()
+    this.startSyncLoop(80)
 
     return gid
   }
@@ -704,10 +728,12 @@ export class DownloadService {
 
   public static async pauseTask(gid: string): Promise<void> {
     await this.rpcCall('aria2.pause', [gid])
+    this.startSyncLoop(80)
   }
 
   public static async resumeTask(gid: string): Promise<void> {
     await this.rpcCall('aria2.unpause', [gid])
+    this.startSyncLoop(80)
   }
 
   /**
@@ -735,12 +761,14 @@ export class DownloadService {
     this.completionCallbacks.delete(gid)
 
     await this.rpcCall('aria2.saveSession').catch(() => {})
+    this.startSyncLoop(80)
   }
 
   public static async pauseAll(): Promise<void> {
     if (!this.wsClient || this.wsClient.readyState !== WebSocket.OPEN) return
     try {
       await this.rpcCall('aria2.pauseAll', [])
+      this.startSyncLoop(80)
     } catch (e) {
       console.error('[DownloadService] pauseAll 失败:', e)
       throw e
@@ -751,6 +779,7 @@ export class DownloadService {
     if (!this.wsClient || this.wsClient.readyState !== WebSocket.OPEN) return
     try {
       await this.rpcCall('aria2.unpauseAll', [])
+      this.startSyncLoop(80)
     } catch (e) {
       console.error('[DownloadService] unpauseAll 失败:', e)
       throw e
@@ -845,6 +874,7 @@ export class DownloadService {
         cb.resolve(true)
         this.completionCallbacks.delete(gid)
       }
+      this.startSyncLoop(80)
     } else if (method === 'aria2.onDownloadError') {
       this.finishedGids.set(gid, 'error')
       this.trimFinishedGids()
@@ -858,6 +888,7 @@ export class DownloadService {
         cb.reject(new Error(params?.[0]?.errorMessage || 'DOWNLOAD_ERROR'))
         this.completionCallbacks.delete(gid)
       }
+      this.startSyncLoop(80)
     }
   }
 

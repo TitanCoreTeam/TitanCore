@@ -17,110 +17,17 @@
           {{ t('settings.title') }}
         </h2>
       </div>
-
-      <!-- 右侧控制区：主题切换下拉框 + 多国语言折叠下拉框 -->
-      <div class="flex items-center gap-3">
-        <!-- 主题切换下拉框 (经典 / sakura / 未来 / 纸境) -->
-        <div class="flex flex-col items-end gap-2 relative" ref="themeDropdownRef">
-          <button 
-            type="button" 
-            @click="showThemeDropdown = !showThemeDropdown"
-            class="px-5 py-2.5 rounded-2xl border text-sm font-bold font-code transition-all tracking-wider flex items-center gap-3 backdrop-blur-sm shadow-sm"
-            :class="currentTheme === 'anime' 
-              ? 'bg-white/95 border-[#ffc2d9] hover:border-[#ff85b3] text-[#4a3240]' 
-              : (currentTheme === 'paper'
-                ? 'bg-[#fffdf7]/95 border-[rgba(90,78,56,0.16)] hover:border-[#d4b77b] text-[#353024] rounded-xl'
-                : (currentTheme === 'minimal'
-                  ? 'bg-[#0b101b]/80 border-white/15 hover:border-white/30 text-white shadow-[0_16px_40px_rgba(0,0,0,0.55),inset_0_1px_1px_rgba(255,255,255,0.3)] backdrop-blur-2xl'
-                  : 'bg-black/40 border-white/10 hover:border-[#00f3ff]/40 text-white'))"
-          >
-            <span>{{ currentThemeLabel }}</span>
-            <span class="text-xs transition-transform duration-300" :class="[{ 'rotate-180': showThemeDropdown }, currentTheme === 'anime' ? 'text-[#ff66a3]' : (currentTheme === 'paper' ? 'text-[#6b6251]' : (currentTheme === 'minimal' ? 'text-slate-400' : 'text-text-muted'))]">▼</span>
-          </button>
-
-          <div 
-            v-if="showThemeDropdown" 
-            class="absolute right-0 top-full mt-2 w-44 rounded-2xl py-1.5 z-50 overflow-hidden backdrop-blur-md border shadow-xl"
-            :class="currentTheme === 'anime' 
-              ? 'bg-white/98 border-[#ffc2d9] shadow-[0_12px_32px_rgba(255,140,185,0.24)] text-[#4a3240]' 
-              : (currentTheme === 'paper'
-                ? 'bg-[#fffdf7]/98 border-[rgba(90,78,56,0.16)] shadow-[0_16px_36px_rgba(62,54,38,0.18)] text-[#353024] rounded-xl'
-                : (currentTheme === 'minimal'
-                  ? 'bg-[#0b101b]/95 border-white/20 shadow-[0_20px_50px_rgba(0,0,0,0.85)] text-white backdrop-blur-2xl'
-                  : 'bg-[#0e0e14] border-white/10 shadow-[0_10px_30px_rgba(0,0,0,0.8)] text-gray-300'))"
-          >
-            <button 
-              type="button"
-              v-for="item in availableThemes" 
-              :key="item.id" 
-              @click="handleSelectTheme(item.id)"
-              class="w-full px-4 py-2.5 text-left text-xs font-bold font-code tracking-wider transition-colors flex items-center justify-between"
-              :class="currentTheme === item.id 
-                ? (currentTheme === 'anime' ? 'text-[#ff66a3] bg-pink-50 font-bold' : (currentTheme === 'paper' ? 'text-[#352d1e] bg-[#f2dfb4] font-bold' : (currentTheme === 'minimal' ? 'text-white bg-white/12 font-bold' : 'text-[#00f3ff] bg-[#00f3ff]/10 font-bold'))) 
-                : (currentTheme === 'anime' ? 'text-[#6e5060] hover:bg-pink-50/50 hover:text-[#4a3240]' : (currentTheme === 'paper' ? 'text-[#6b6251] hover:bg-[#f6ebd0] hover:text-[#353024]' : 'text-gray-300 hover:bg-white/5 hover:text-white'))"
-            >
-              <span>{{ item.label }}</span>
-              <span v-if="currentTheme === item.id" class="w-1.5 h-1.5 rounded-full" :class="currentTheme === 'anime' ? 'bg-[#ff66a3]' : (currentTheme === 'paper' ? 'bg-[#667b48]' : (currentTheme === 'minimal' ? 'bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.8)]' : 'bg-[#00f3ff]'))"></span>
-            </button>
-          </div>
-        </div>
-
-        <!-- 多国语言折叠下拉器 -->
-        <div class="flex flex-col items-end gap-2 relative" ref="langDropdownRef">
-          <button 
-            type="button" 
-            @click="showLangDropdown = !showLangDropdown"
-            class="px-5 py-2.5 rounded-2xl border text-sm font-bold font-code transition-all tracking-wider flex items-center gap-3 backdrop-blur-sm shadow-sm"
-            :class="currentTheme === 'anime' 
-              ? 'bg-white/95 border-[#ffc2d9] hover:border-[#ff85b3] text-[#4a3240]' 
-              : (currentTheme === 'paper'
-                ? 'bg-[#fffdf7]/95 border-[rgba(90,78,56,0.16)] hover:border-[#d4b77b] text-[#353024] rounded-xl'
-                : (currentTheme === 'minimal'
-                  ? 'bg-[#0b101b]/80 border-white/15 hover:border-white/30 text-white shadow-[0_16px_40px_rgba(0,0,0,0.55),inset_0_1px_1px_rgba(255,255,255,0.3)] backdrop-blur-2xl'
-                  : 'bg-black/40 border-white/10 hover:border-[#00f3ff]/40 text-white'))"
-          >
-            <span>{{ currentLangLabel }}</span>
-            <span class="text-xs transition-transform duration-300" :class="[{ 'rotate-180': showLangDropdown }, currentTheme === 'anime' ? 'text-[#ff66a3]' : (currentTheme === 'paper' ? 'text-[#6b6251]' : (currentTheme === 'minimal' ? 'text-slate-400' : 'text-text-muted'))]">▼</span>
-          </button>
-
-          <div 
-            v-if="showLangDropdown" 
-            class="absolute right-0 top-full mt-2 w-44 rounded-2xl py-1.5 z-50 overflow-hidden backdrop-blur-md border shadow-xl"
-            :class="currentTheme === 'anime' 
-              ? 'bg-white/98 border-[#ffc2d9] shadow-[0_12px_32px_rgba(255,140,185,0.24)] text-[#4a3240]' 
-              : (currentTheme === 'paper'
-                ? 'bg-[#fffdf7]/98 border-[rgba(90,78,56,0.16)] shadow-[0_16px_36px_rgba(62,54,38,0.18)] text-[#353024] rounded-xl'
-                : (currentTheme === 'minimal'
-                  ? 'bg-[#0b101b]/95 border-white/20 shadow-[0_20px_50px_rgba(0,0,0,0.85)] text-white backdrop-blur-2xl'
-                  : 'bg-[#0e0e14] border-white/10 shadow-[0_10px_30px_rgba(0,0,0,0.8)] text-gray-300'))"
-          >
-            <button 
-              type="button"
-              v-for="lang in availableLangs" 
-              :key="lang.code" 
-              @click="handleSelectLang(lang.code)"
-              class="w-full px-4 py-2.5 text-left text-xs font-bold font-code tracking-wider transition-colors flex items-center justify-between"
-              :class="currentLang === lang.code 
-                ? (currentTheme === 'anime' ? 'text-[#ff66b2] bg-pink-50 font-bold' : (currentTheme === 'paper' ? 'text-[#352d1e] bg-[#f2dfb4] font-bold' : (currentTheme === 'minimal' ? 'text-white bg-white/12 font-bold' : 'text-[#00f3ff] bg-[#00f3ff]/10'))) 
-                : (currentTheme === 'anime' ? 'text-[#4a425a] hover:bg-pink-50/50 hover:text-[#1e192b]' : (currentTheme === 'paper' ? 'text-[#6b6251] hover:bg-[#f6ebd0] hover:text-[#353024]' : 'text-gray-300 hover:bg-white/5 hover:text-white'))"
-            >
-              <span>{{ lang.label }}</span>
-              <span v-if="currentLang === lang.code" class="w-1.5 h-1.5 rounded-full" :class="currentTheme === 'anime' ? 'bg-[#ff66b2]' : (currentTheme === 'paper' ? 'bg-[#667b48]' : (currentTheme === 'minimal' ? 'bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.8)]' : 'bg-[#00f3ff]'))"></span>
-            </button>
-          </div>
-        </div>
-      </div>
     </div>
 
     <div class="grid grid-cols-1 gap-10 w-full" :class="currentTheme === 'minimal' ? 'pb-32' : 'pb-20'">
 
-      <!-- 节点连接区 -->
+      <!-- 常规与连接（布局 B：连接状态 + 主题/语言/快捷键三列合一） -->
       <section 
-        class="group relative rounded-theme p-1 overflow-hidden transition-colors border"
+        class="group relative z-30 rounded-theme p-1 overflow-visible transition-colors border"
         :class="currentTheme === 'anime' 
           ? 'bg-white border-[#f5a3c7] shadow-[0_8px_24px_rgba(180,150,230,0.12)] hover:border-[#ff85b3]' 
           : (currentTheme === 'paper'
-            ? 'bg-[#fffdf7]/95 backdrop-blur-xl border-[rgba(90,78,56,0.13)] rounded-2xl shadow-[0_8px_24px_-10px_rgba(62,54,38,0.12)]'
+            ? 'bg-[#fffdf7]/95 border-[rgba(90,78,56,0.13)] rounded-2xl shadow-[0_8px_24px_-10px_rgba(62,54,38,0.12)]'
             : (currentTheme === 'minimal'
               ? 'bg-[#0b101b]/95 border-white/15 shadow-[0_16px_40px_rgba(0,0,0,0.45)] hover:border-white/28'
               : 'bg-bg-panel border-white/5 hover:border-primary/30'))"
@@ -129,86 +36,142 @@
           class="relative h-full rounded-theme p-6 md:p-8 flex flex-col gap-6"
           :class="currentTheme === 'anime' ? 'bg-white' : (currentTheme === 'paper' ? 'bg-transparent' : (currentTheme === 'minimal' ? 'bg-transparent' : 'bg-bg-panel'))"
         >
-          <h3 
-            class="text-base font-bold flex items-center gap-3 tracking-widest transition-colors"
-            :class="currentTheme === 'anime' ? 'text-[#1e192b]' : (currentTheme === 'paper' ? 'text-[#353024]' : 'text-white')"
-          >
-            <span class="w-2.5 h-2.5 rounded-full" :class="authStore.isConnected ? (currentTheme === 'paper' ? 'bg-[#5c7d4c]' : 'bg-green-500 shadow-[0_0_8px] shadow-green-500 animate-pulse') : (currentTheme === 'paper' ? 'bg-[#ba5243]' : 'bg-red-500 shadow-[0_0_8px] shadow-red-500')"></span>
-            {{ t('settings.connection.title') }}
-          </h3>
+          <!-- Row 1：云端自动连接状态 + 断开/连接按钮 -->
+          <div class="flex flex-wrap items-center justify-between gap-4">
+            <div class="flex flex-wrap items-center gap-3 min-w-0">
+              <span class="w-2.5 h-2.5 rounded-full shrink-0" :class="authStore.isConnected ? (currentTheme === 'paper' ? 'bg-[#5c7d4c]' : 'bg-green-500 shadow-[0_0_8px] shadow-green-500') : (currentTheme === 'paper' ? 'bg-[#ba5243]' : 'bg-red-500 shadow-[0_0_8px] shadow-red-500')"></span>
+              <h3 
+                class="text-base font-bold tracking-widest transition-colors whitespace-nowrap"
+                :class="currentTheme === 'anime' ? 'text-[#1e192b]' : (currentTheme === 'paper' ? 'text-[#353024]' : 'text-white')"
+              >
+                {{ t('settings.generalCardTitle') }}
+              </h3>
+            </div>
 
-          <div class="flex items-stretch gap-3 w-full flex-wrap lg:flex-nowrap">
             <button 
               type="button" 
-              v-for="node in authStore.nodeList" 
-              :key="node.id" 
-              @click.stop.prevent="selectNode(node.id)" 
+              @click.stop.prevent="authStore.isConnected ? handleDisconnect() : handleConnect()" 
               :disabled="authStore.isProcessing" 
-              class="flex-1 py-3 px-2 rounded-lg font-bold font-code text-sm tracking-widest transition-all duration-300 select-none flex items-center justify-center gap-2 min-w-[120px]" 
-              :class="authStore.selectedNode === node.id 
-                ? (currentTheme === 'anime' ? 'bg-pink-100 border-2 border-[#ff85b3] text-[#ff66a3] shadow-sm rounded-2xl' : (currentTheme === 'paper' ? 'bg-[#f2dfb4] border border-[#d4b77b] text-[#352d1e] rounded-xl font-semibold' : (currentTheme === 'minimal' ? 'bg-gradient-to-r from-white to-[#c8e6ff] text-[#050811] border border-white font-black shadow-[0_0_15px_rgba(255,255,255,0.4)]' : NODE_STYLES[node.id]))) 
-                : (currentTheme === 'anime' ? 'bg-[#fff7fa] text-[#6e5060] border border-[#ffd6e7] hover:border-[#ffa6ca] hover:text-[#4a3240] rounded-2xl disabled:opacity-40' : (currentTheme === 'paper' ? 'bg-[#f6f0e1] text-[#6b6251] border border-[rgba(90,78,56,0.13)] hover:bg-[#f6ebd0] hover:text-[#353024] rounded-xl disabled:opacity-40' : (currentTheme === 'minimal' ? 'bg-white/5 text-slate-300 border border-white/10 hover:border-white/30 hover:text-white disabled:opacity-40' : 'bg-[#141414] text-[#888] border border-white/5 hover:border-white/20 hover:text-white disabled:opacity-40')))"
+              class="px-7 py-2.5 font-bold font-code tracking-widest rounded-lg transition-all disabled:opacity-50 text-sm whitespace-nowrap min-w-[116px] cursor-pointer"
+              :class="authStore.isConnected ? prefUi.disconnectBtn : prefUi.connectBtn"
             >
-              <span v-if="authStore.isProcessing && authStore.selectedNode === node.id" class="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin"></span>
-              {{ t(node.label) }}
+              {{ authStore.isConnected
+                ? (authStore.isProcessing ? t('settings.connection.disconnecting') : t('settings.connection.disconnect'))
+                : (authStore.isProcessing ? t('settings.connection.connecting') : t('settings.connection.connect')) }}
             </button>
-
-            <template v-if="!authStore.isConnected">
-              <button 
-                type="button" 
-                @click.stop.prevent="handleConnect" 
-                :disabled="authStore.isProcessing" 
-                class="px-8 py-3 font-bold font-code tracking-widest rounded-lg transition-all disabled:opacity-50 text-sm whitespace-nowrap min-w-[120px]"
-                :class="currentTheme === 'anime' 
-                  ? 'bg-gradient-to-r from-[#ff7eb3] to-[#ff98c3] text-white shadow-md hover:brightness-105 rounded-2xl' 
-                  : (currentTheme === 'paper'
-                    ? 'bg-[#667b48] hover:bg-[#56693b] text-[#fffdf7] rounded-xl shadow-[0_4px_12px_rgba(102,123,72,0.22)]'
-                    : (currentTheme === 'minimal'
-                      ? 'bg-gradient-to-r from-white to-[#c8e6ff] text-[#050811] hover:brightness-110 shadow-lg shadow-white/10 font-black'
-                      : 'bg-[#141414] border border-primary/50 text-primary hover:bg-primary hover:text-black'))"
-              >
-                {{ authStore.isProcessing ? t('settings.connection.connecting') : t('settings.connection.connect') }}
-              </button>
-            </template>
-            <template v-else>
-              <button 
-                type="button" 
-                @click.stop.prevent="handleDisconnect" 
-                :disabled="authStore.isProcessing" 
-                class="px-8 py-3 font-bold font-code tracking-widest rounded-lg transition-colors whitespace-nowrap text-sm min-w-[120px]"
-                :class="currentTheme === 'anime' 
-                  ? 'bg-rose-50 border border-rose-300 text-rose-600 hover:bg-rose-500 hover:text-white' 
-                  : (currentTheme === 'paper'
-                    ? 'bg-[#fbefe9] border border-[#e3bcb3] text-[#993e32] hover:bg-[#ba5243] hover:text-[#fffdf7] rounded-xl'
-                    : (currentTheme === 'minimal'
-                      ? 'bg-rose-500/10 border border-rose-500/30 text-rose-400 hover:bg-rose-500 hover:text-white'
-                      : 'bg-[#141414] border border-red-500/30 text-red-500 hover:bg-red-500 hover:text-white'))"
-              >
-                {{ authStore.isProcessing ? t('settings.connection.disconnecting') : t('settings.connection.disconnect') }}
-              </button>
-            </template>
           </div>
 
-          <div class="flex items-center gap-3">
-            <template v-if="!authStore.isConnected">
-              <input 
-                v-model="inputKey" 
-                type="text" 
-                :placeholder="t('settings.connection.keyPlaceholder')" 
-                class="flex-1 rounded-lg px-5 py-3 font-code text-sm focus:outline-none transition-all max-w-md border" 
-                :class="currentTheme === 'anime' 
-                  ? 'bg-white border-[#e2d4f0] text-[#1e192b] placeholder-[#94a3b8] focus:border-[#ff85b3]' 
-                  : (currentTheme === 'paper'
-                    ? 'bg-[#f6f0e1] focus:bg-white border-[rgba(90,78,56,0.16)] text-[#353024] placeholder-[#9b917e] focus:border-[#667b48] rounded-xl'
-                    : (currentTheme === 'minimal'
-                      ? 'bg-white/5 border border-white/15 text-white placeholder-slate-500 focus:border-white/40 focus:bg-white/10'
-                      : 'bg-[#141414] border-white/5 text-primary placeholder-gray-500 focus:border-primary'))"
-                @keyup.enter="handleConnect"
-              />
-              <span class="text-sm hidden md:block" :class="currentTheme === 'anime' ? 'text-[#64748b]' : (currentTheme === 'paper' ? 'text-[#6b6251]' : (currentTheme === 'minimal' ? 'text-slate-400' : 'text-[#888]'))">
-                {{ t('settings.connection.keyHint') }}
+          <!-- 断开后原地展开：容灾/备用节点自定义 URL 或 key 输入 -->
+          <div v-if="!authStore.isConnected" class="flex flex-wrap items-center gap-3">
+            <input 
+              v-model="inputKey" 
+              type="text" 
+              :placeholder="t('settings.connection.keyPlaceholder')" 
+              class="flex-1 rounded-lg px-5 py-3 font-code text-sm focus:outline-none transition-all max-w-md border min-w-[220px]" 
+              :class="prefUi.keyInput"
+              @keyup.enter="handleConnect"
+            />
+            <span class="text-sm hidden md:block" :class="prefUi.label">
+              {{ t('settings.connection.keyHint') }}
+            </span>
+          </div>
+
+          <!-- 分隔线 -->
+          <div class="h-px w-full" :class="prefUi.divider"></div>
+
+          <!-- Row 2：主题 / 语言 / 快捷键 三列平衡控制区 -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <!-- 主题风格 -->
+            <div class="flex flex-col gap-2 relative" ref="themeDropdownRef">
+              <span class="text-xs font-bold font-code tracking-wider pl-1" :class="prefUi.label">
+                {{ t('settings.appearanceTheme') }}
               </span>
-            </template>
+              <button 
+                type="button" 
+                @click="showThemeDropdown = !showThemeDropdown; showLangDropdown = false"
+                class="w-full h-11 px-4 rounded-2xl border text-sm font-bold font-code transition-all tracking-wider flex items-center justify-between gap-3 shadow-sm cursor-pointer"
+                :class="prefUi.trigger"
+              >
+                <span class="truncate">{{ currentThemeLabel }}</span>
+                <span class="text-xs transition-transform duration-300 shrink-0" :class="[{ 'rotate-180': showThemeDropdown }, prefUi.caret]">▼</span>
+              </button>
+
+              <div 
+                v-if="showThemeDropdown" 
+                class="absolute left-0 top-full mt-2 w-full rounded-2xl py-1.5 z-50 overflow-hidden border shadow-xl"
+                :class="prefUi.panel"
+              >
+                <button 
+                  type="button"
+                  v-for="item in availableThemes" 
+                  :key="item.id" 
+                  @click="handleSelectTheme(item.id)"
+                  class="w-full px-4 py-2.5 text-left text-xs font-bold font-code tracking-wider transition-colors flex items-center justify-between cursor-pointer"
+                  :class="currentTheme === item.id ? prefUi.itemActive : prefUi.itemIdle"
+                >
+                  <span>{{ item.label }}</span>
+                  <span v-if="currentTheme === item.id" class="w-1.5 h-1.5 rounded-full" :class="prefUi.dot"></span>
+                </button>
+              </div>
+            </div>
+
+            <!-- 界面语言 -->
+            <div class="flex flex-col gap-2 relative" ref="langDropdownRef">
+              <span class="text-xs font-bold font-code tracking-wider pl-1" :class="prefUi.label">
+                {{ t('settings.appearanceLang') }}
+              </span>
+              <button 
+                type="button" 
+                @click="showLangDropdown = !showLangDropdown; showThemeDropdown = false"
+                class="w-full h-11 px-4 rounded-2xl border text-sm font-bold font-code transition-all tracking-wider flex items-center justify-between gap-3 shadow-sm cursor-pointer"
+                :class="prefUi.trigger"
+              >
+                <span class="truncate">{{ currentLangLabel }}</span>
+                <span class="text-xs transition-transform duration-300 shrink-0" :class="[{ 'rotate-180': showLangDropdown }, prefUi.caret]">▼</span>
+              </button>
+
+              <div 
+                v-if="showLangDropdown" 
+                class="absolute left-0 top-full mt-2 w-full rounded-2xl py-1.5 z-50 overflow-hidden border shadow-xl"
+                :class="prefUi.panel"
+              >
+                <button 
+                  type="button"
+                  v-for="lang in availableLangs" 
+                  :key="lang.code" 
+                  @click="handleSelectLang(lang.code)"
+                  class="w-full px-4 py-2.5 text-left text-xs font-bold font-code tracking-wider transition-colors flex items-center justify-between cursor-pointer"
+                  :class="currentLang === lang.code ? prefUi.itemActive : prefUi.itemIdle"
+                >
+                  <span>{{ lang.label }}</span>
+                  <span v-if="currentLang === lang.code" class="w-1.5 h-1.5 rounded-full" :class="prefUi.dot"></span>
+                </button>
+              </div>
+            </div>
+
+            <!-- 快捷导航（原头像隐藏彩蛋正式上台面） -->
+            <div class="flex flex-col gap-2">
+              <span class="text-xs font-bold font-code tracking-wider pl-1" :class="prefUi.label">
+                {{ t('settings.appearanceHotkey') }}
+              </span>
+              <button 
+                type="button" 
+                @click="showKeyboardSettings = true"
+                class="w-full h-11 px-4 rounded-2xl border text-sm font-bold font-code transition-all tracking-wider flex items-center justify-between gap-3 shadow-sm cursor-pointer"
+                :class="prefUi.trigger"
+              >
+                <span class="inline-flex items-center gap-2 truncate">
+                  <svg class="w-4 h-4 shrink-0 opacity-80" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <rect x="2" y="5" width="20" height="14" rx="2" />
+                    <path stroke-linecap="round" d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M9 13h6" />
+                  </svg>
+                  <span class="truncate">{{ t('settings.kbTitle') }}</span>
+                </span>
+                <svg class="w-3.5 h-3.5 shrink-0 opacity-60" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+                </svg>
+              </button>
+            </div>
           </div>
         </div>
       </section>
@@ -222,7 +185,7 @@
           :class="currentTheme === 'anime' 
             ? 'bg-white border-[#f5a3c7] shadow-[0_8px_24px_rgba(180,150,230,0.12)] hover:border-[#ff85b3]' 
             : (currentTheme === 'paper'
-              ? 'bg-[#fffdf7]/95 backdrop-blur-xl border-[rgba(90,78,56,0.13)] rounded-2xl shadow-[0_8px_24px_-10px_rgba(62,54,38,0.12)]'
+              ? 'bg-[#fffdf7]/95 border-[rgba(90,78,56,0.13)] rounded-2xl shadow-[0_8px_24px_-10px_rgba(62,54,38,0.12)]'
               : (currentTheme === 'minimal'
                 ? 'bg-[#0b101b]/95 border-white/15 shadow-[0_16px_40px_rgba(0,0,0,0.45)] hover:border-white/28'
                 : 'bg-bg-panel border-white/5 hover:border-accent/30'))"
@@ -319,7 +282,7 @@
           :class="currentTheme === 'anime' 
             ? 'bg-white border-[#f5a3c7] shadow-[0_8px_24px_rgba(180,150,230,0.12)] hover:border-[#ff85b3]' 
             : (currentTheme === 'paper'
-              ? 'bg-[#fffdf7]/95 backdrop-blur-xl border-[rgba(90,78,56,0.13)] rounded-2xl shadow-[0_8px_24px_-10px_rgba(62,54,38,0.12)]'
+              ? 'bg-[#fffdf7]/95 border-[rgba(90,78,56,0.13)] rounded-2xl shadow-[0_8px_24px_-10px_rgba(62,54,38,0.12)]'
               : (currentTheme === 'minimal'
                 ? 'bg-[#0b101b]/95 border-white/15 shadow-[0_16px_40px_rgba(0,0,0,0.45)] hover:border-white/28'
                 : 'bg-bg-panel border-white/5 hover:border-accent/30'))"
@@ -330,12 +293,10 @@
           >
             <div class="flex flex-wrap items-center justify-between gap-4">
               <div class="flex items-center gap-6">
-                <!-- 暗号彩蛋：点头像开启快捷键 -->
+                <!-- 用户头像（仅保留悬停微缩放与光晕动效） -->
                 <div 
-                  class="w-20 h-20 rounded-full border-2 p-0.5 cursor-pointer transition-all duration-300 hover:scale-105" 
+                  class="w-20 h-20 rounded-full border-2 p-0.5 transition-all duration-300 hover:scale-105" 
                   :class="currentTheme === 'anime' ? 'border-[#ff85b3] shadow-[0_0_20px_rgba(255,133,179,0.35)]' : (currentTheme === 'paper' ? 'border-[#d4b77b] bg-[#fffdf7]' : (currentTheme === 'minimal' ? 'border-white/30 shadow-[0_0_20px_rgba(255,255,255,0.2)] hover:border-white' : 'border-primary shadow-[0_0_20px_rgba(var(--primary-rgb),0.3)] hover:shadow-[0_0_30px_rgba(var(--primary-rgb),0.6)] hover:border-[#00f3ff]'))"
-                  @click="showKeyboardSettings = true" 
-                  :title="t('settings.setHotkeyTitle')"
                 >
                   <div class="w-full h-full rounded-full flex items-center justify-center font-bold text-3xl" :class="currentTheme === 'anime' ? 'bg-pink-100 text-[#ff66b2]' : (currentTheme === 'paper' ? 'bg-gradient-to-br from-[#f2dfb4] to-[#eef4e8] text-[#352d1e]' : (currentTheme === 'minimal' ? 'bg-white/15 text-white' : 'bg-gray-800 text-primary'))">
                     {{ authStore.user?.username?.charAt(0).toUpperCase() }}
@@ -354,7 +315,7 @@
                       {{ userTier === 2 ? t('settings.identity.lv2Commander') : (userTier === 1 ? t('settings.identity.vipMember') : t('settings.identity.normalUser')) }}
                     </span>
                     <span class="text-sm font-code" :class="currentTheme === 'anime' ? 'text-[#64748b]' : (currentTheme === 'paper' ? 'text-[#6b6251]' : 'text-text-muted')">ID: {{ authStore.user?.id }}</span>
-                    <span v-if="authStore.isVip && authStore.user?.vipExpireDate" class="text-sm font-code border-l pl-3" :class="currentTheme === 'anime' ? 'text-[#ff66b2] border-pink-200' : (currentTheme === 'paper' ? 'text-[#7d5619] border-[rgba(90,78,56,0.18)]' : (currentTheme === 'minimal' ? 'text-slate-300 border-white/20' : 'text-accent border-white/20'))">
+                    <span v-if="authStore.isVip && authStore.user?.vipExpireDate" class="text-sm font-code border-l pl-3" :class="currentTheme === 'anime' ? 'text-[#ff66b2] border-pink-200' : (currentTheme === 'paper' ? 'text-[#5c7d4c] border-[rgba(90,78,56,0.18)]' : (currentTheme === 'minimal' ? 'text-slate-300 border-white/20' : 'text-[#7df9ff]/90 border-white/20'))">
                       {{ t('settings.identity.expire') }}: {{ authStore.user.vipExpireDate }}
                     </span>
                   </div>
@@ -396,11 +357,7 @@
             <div v-if="authStore.isVip" class="vip-flow-line"></div>
 
             <!-- 激活与赞助支持 -->
-            <div class="border-t pt-8 transition-colors" :class="currentTheme === 'anime' ? 'border-pink-100' : (currentTheme === 'paper' ? 'border-[rgba(90,78,56,0.12)]' : (currentTheme === 'minimal' ? 'border-white/10' : 'border-white/5'))">
-              <h3 class="text-xl font-bold mb-6 font-code tracking-wider flex items-center gap-2" :class="currentTheme === 'anime' ? 'text-[#1e192b]' : (currentTheme === 'paper' ? 'text-[#353024]' : 'text-white')">
-                {{ t('settings.redeem.title') }}
-                
-              </h3>
+            <div class="border-t pt-6 transition-colors" :class="currentTheme === 'anime' ? 'border-pink-100' : (currentTheme === 'paper' ? 'border-[rgba(90,78,56,0.12)]' : (currentTheme === 'minimal' ? 'border-white/10' : 'border-white/5'))">
               <div class="flex flex-col lg:flex-row gap-6 items-stretch">
                 <div class="flex-1 flex flex-wrap sm:flex-nowrap gap-4 items-center">
                   <input 
@@ -473,7 +430,7 @@
           :class="currentTheme === 'anime' 
             ? 'bg-white border-2 border-[#ffc2d9] shadow-[0_8px_24px_rgba(255,140,185,0.16)]' 
             : (currentTheme === 'paper'
-              ? 'bg-[#fffdf7]/95 backdrop-blur-xl border-[rgba(90,78,56,0.13)] rounded-2xl shadow-[0_8px_24px_-10px_rgba(62,54,38,0.12)]'
+              ? 'bg-[#fffdf7]/95 border-[rgba(90,78,56,0.13)] rounded-2xl shadow-[0_8px_24px_-10px_rgba(62,54,38,0.12)]'
               : (currentTheme === 'minimal'
                 ? 'bg-[#0b101b]/95 border-white/15 shadow-[0_16px_40px_rgba(0,0,0,0.45)] hover:border-white/28'
                 : 'bg-bg-panel border-white/5 hover:border-primary/30'))"
@@ -858,7 +815,7 @@
         : currentTheme === 'anime' 
         ? 'max-w-sm w-full bg-white/95 border-2 border-[#ffc2d9] rounded-3xl p-8 shadow-[0_20px_60px_rgba(255,140,185,0.22)]' 
         : (currentTheme === 'minimal'
-          ? 'max-w-sm w-full bg-[#0b101b]/95 border border-white/20 p-8 shadow-[0_20px_60px_rgba(0,0,0,0.85)] rounded-2xl text-white backdrop-blur-2xl'
+          ? 'max-w-sm w-full bg-[#0b101b]/96 border border-white/20 p-8 shadow-[0_16px_36px_rgba(0,0,0,0.78)] rounded-2xl text-white'
           : 'max-w-sm w-full bg-[#0a0a0f] border border-white/10 p-8 shadow-[0_0_40px_rgba(0,243,255,0.08)]')"
     >
       <div 
@@ -1006,7 +963,7 @@
         : currentTheme === 'anime'
         ? 'max-w-sm w-full bg-white/95 border-2 border-[#ffc2d9] rounded-3xl p-8 shadow-[0_20px_60px_rgba(255,140,185,0.22)]'
         : (currentTheme === 'minimal'
-          ? 'max-w-sm w-full bg-[#0b101b]/95 border border-white/20 p-8 shadow-[0_20px_60px_rgba(0,0,0,0.85)] rounded-2xl text-white backdrop-blur-2xl'
+          ? 'max-w-sm w-full bg-[#0b101b]/96 border border-white/20 p-8 shadow-[0_16px_36px_rgba(0,0,0,0.78)] rounded-2xl text-white'
           : 'max-w-sm w-full bg-[#0a0a0f] border border-[#00f3ff]/20 p-8 shadow-[0_0_40px_rgba(0,243,255,0.08)]')"
     >
       <div 
@@ -1124,7 +1081,7 @@
         : currentTheme === 'anime'
         ? 'w-[560px] bg-white/95 border-2 border-[#ffc2d9] rounded-3xl shadow-[0_20px_60px_rgba(255,140,185,0.22)] p-8'
         : (currentTheme === 'minimal'
-          ? 'w-[560px] bg-[#0b101b]/95 border border-white/20 shadow-[0_20px_60px_rgba(0,0,0,0.85)] rounded-2xl p-8 backdrop-blur-2xl text-white'
+          ? 'w-[560px] bg-[#0b101b]/96 border border-white/20 shadow-[0_16px_36px_rgba(0,0,0,0.78)] rounded-2xl p-8 text-white'
           : 'w-[560px] bg-[#0e0e14] border border-[#00f3ff]/30 shadow-[0_0_50px_rgba(0,243,255,0.15)] p-8')"
     >
       <div class="flex flex-col gap-6">
@@ -1315,10 +1272,10 @@ const userTier = computed(() => {
 const identityBadgeClass = computed(() => {
   const th = currentTheme.value
   if (userTier.value === 2) {
-    if (th === 'paper') return 'tc-lv2-badge border-[#b78532]/55 text-[#6d4512] bg-[#f7e9c6] rounded-full shadow-sm'
-    if (th === 'anime') return 'tc-lv2-badge border-[#f59e0b]/45 text-[#be185d] bg-gradient-to-r from-pink-100/90 via-amber-50 to-pink-100/90 shadow-sm'
+    if (th === 'paper') return 'tc-lv2-badge border-[#667b48]/45 text-[#3f5b32] bg-[#e9f0e2] rounded-full shadow-sm'
+    if (th === 'anime') return 'tc-lv2-badge border-[#ff85b3]/60 text-[#be185d] bg-gradient-to-r from-[#ffe6f1] via-[#fff5f9] to-[#fce7f3] shadow-sm'
     if (th === 'minimal') return 'tc-lv2-badge border-sky-200/50 text-white bg-gradient-to-r from-white/20 via-sky-200/20 to-white/15 shadow-[0_0_16px_rgba(186,230,253,0.28)]'
-    return 'tc-lv2-badge border-[#fbbf24]/55 text-[#fde68a] bg-gradient-to-r from-[#fbbf24]/15 via-[#00f3ff]/12 to-[#fbbf24]/15 shadow-[0_0_14px_rgba(251,191,36,0.18)]'
+    return 'tc-lv2-badge border-[#00f3ff]/55 text-[#a5f9ff] bg-gradient-to-r from-[#00f3ff]/16 via-white/10 to-[#00f3ff]/14 shadow-[0_0_14px_rgba(0,243,255,0.22)]'
   }
   if (userTier.value === 1) {
     if (th === 'paper') return 'border-[#e4cca0] text-[#7d5619] bg-[#fbf3df] rounded-full'
@@ -1333,18 +1290,18 @@ const identityBadgeClass = computed(() => {
 
 const docsCapsuleClass = computed(() => {
   const th = currentTheme.value
-  if (th === 'anime') return userTier.value === 2 ? 'bg-gradient-to-r from-white via-[#fffbeb]/70 to-pink-50/70 border-[#f59e0b]/40 shadow-sm' : 'bg-white border-[#ffc2d9] shadow-sm'
-  if (th === 'paper') return userTier.value === 2 ? 'bg-[#fbf3df]/90 border-[#d4b77b] rounded-xl' : 'bg-[#f6f0e1] border-[rgba(90,78,56,0.14)] rounded-xl'
+  if (th === 'anime') return userTier.value === 2 ? 'bg-gradient-to-r from-white to-[#fff2f7] border-[#f6b8d2] shadow-sm' : 'bg-white border-[#ffc2d9] shadow-sm'
+  if (th === 'paper') return userTier.value === 2 ? 'bg-[#eef4e8]/90 border-[#c7d8b8] rounded-xl' : 'bg-[#f6f0e1] border-[rgba(90,78,56,0.14)] rounded-xl'
   if (th === 'minimal') return userTier.value === 2 ? 'bg-white/[0.08] border-sky-200/35' : 'bg-white/5 border-white/15'
-  return userTier.value === 2 ? 'bg-black/45 border-[#fbbf24]/35' : 'bg-black/40 border-white/10'
+  return userTier.value === 2 ? 'bg-black/45 border-[#00f3ff]/30' : 'bg-black/40 border-white/10'
 })
 
 const docsBtnClass = computed(() => {
   const th = currentTheme.value
-  if (th === 'anime') return userTier.value === 2 ? 'bg-amber-50 hover:bg-amber-100 text-[#be185d] border-[#f59e0b]/45' : 'bg-pink-50 hover:bg-pink-100 text-[#ff66b2] border-pink-200'
-  if (th === 'paper') return 'bg-[#f2dfb4] hover:bg-[#ebd29c] text-[#352d1e] border-[#d4b77b] rounded-lg'
+  if (th === 'anime') return userTier.value === 2 ? 'bg-[#ffe6f1] hover:bg-[#ffd6e8] text-[#be185d] border-[#f49bc0]' : 'bg-pink-50 hover:bg-pink-100 text-[#ff66b2] border-pink-200'
+  if (th === 'paper') return userTier.value === 2 ? 'bg-[#e3edd8] hover:bg-[#d6e5c7] text-[#354c2a] border-[#b7cca4] rounded-lg' : 'bg-[#f2dfb4] hover:bg-[#ebd29c] text-[#352d1e] border-[#d4b77b] rounded-lg'
   if (th === 'minimal') return userTier.value === 2 ? 'bg-sky-200/15 hover:bg-sky-200/25 text-white border-sky-200/40' : 'bg-white/10 hover:bg-white/20 text-white border-white/20'
-  return userTier.value === 2 ? 'bg-[#fbbf24]/15 hover:bg-[#fbbf24]/25 text-[#fde68a] border-[#fbbf24]/45' : 'bg-[#00f3ff]/10 hover:bg-[#00f3ff]/20 text-[#00f3ff] border-[#00f3ff]/30'
+  return userTier.value === 2 ? 'bg-[#00f3ff]/14 hover:bg-[#00f3ff]/24 text-[#a5f9ff] border-[#00f3ff]/45' : 'bg-[#00f3ff]/10 hover:bg-[#00f3ff]/20 text-[#00f3ff] border-[#00f3ff]/30'
 })
 
 const docsEntryTitle = computed(() => {
@@ -1391,14 +1348,69 @@ const handleDocumentClick = (e: MouseEvent) => {
   }
 }
 
-const NODE_STYLES: Record<string, string> = {
-  node1: 'bg-[#00f3ff] text-black border border-[#00f3ff] shadow-[0_0_15px_rgba(0,243,255,0.4)]',
-  node2: 'bg-[#00f3ff] text-black border border-[#00f3ff] shadow-[0_0_15px_rgba(0,243,255,0.4)]',
-  node3: 'bg-[#00f3ff] text-black border border-[#00f3ff] shadow-[0_0_15px_rgba(0,243,255,0.4)]',
-}
+const prefUi = computed(() => {
+  if (currentTheme.value === 'anime') {
+    return {
+      label: 'text-[#8c627b]',
+      divider: 'bg-pink-100',
+      caret: 'text-[#ff66a3]',
+      dot: 'bg-[#ff66a3]',
+      trigger: 'bg-[#fff7fa] border-[#ffc2d9] hover:border-[#ff85b3] text-[#4a3240]',
+      panel: 'bg-white/98 border-[#ffc2d9] shadow-[0_12px_32px_rgba(255,140,185,0.24)] text-[#4a3240]',
+      itemActive: 'text-[#ff66a3] bg-pink-50 font-bold',
+      itemIdle: 'text-[#6e5060] hover:bg-pink-50/50 hover:text-[#4a3240]',
+      connectBtn: 'bg-gradient-to-r from-[#ff7eb3] to-[#ff98c3] text-white shadow-md hover:brightness-105 rounded-2xl',
+      disconnectBtn: 'bg-rose-50 border border-rose-300 text-rose-600 hover:bg-rose-500 hover:text-white rounded-2xl',
+      keyInput: 'bg-white border-[#e2d4f0] text-[#1e192b] placeholder-[#94a3b8] focus:border-[#ff85b3]'
+    }
+  }
+  if (currentTheme.value === 'paper') {
+    return {
+      label: 'text-[#6b6251]',
+      divider: 'bg-[rgba(90,78,56,0.12)]',
+      caret: 'text-[#6b6251]',
+      dot: 'bg-[#667b48]',
+      trigger: 'bg-[#f6f0e1]/80 hover:bg-[#fffdf7] border-[rgba(90,78,56,0.16)] hover:border-[#d4b77b] text-[#353024] rounded-xl',
+      panel: 'bg-[#fffdf7]/98 border-[rgba(90,78,56,0.16)] shadow-[0_16px_36px_rgba(62,54,38,0.18)] text-[#353024] rounded-xl',
+      itemActive: 'text-[#352d1e] bg-[#f2dfb4] font-bold',
+      itemIdle: 'text-[#6b6251] hover:bg-[#f6ebd0] hover:text-[#353024]',
+      connectBtn: 'bg-[#667b48] hover:bg-[#56693b] text-[#fffdf7] rounded-xl shadow-[0_4px_12px_rgba(102,123,72,0.22)]',
+      disconnectBtn: 'bg-[#fbefe9] border border-[#e3bcb3] text-[#993e32] hover:bg-[#ba5243] hover:text-[#fffdf7] rounded-xl',
+      keyInput: 'bg-[#f6f0e1] focus:bg-white border-[rgba(90,78,56,0.16)] text-[#353024] placeholder-[#9b917e] focus:border-[#667b48] rounded-xl'
+    }
+  }
+  if (currentTheme.value === 'minimal') {
+    return {
+      label: 'text-slate-400',
+      divider: 'bg-white/10',
+      caret: 'text-slate-400',
+      dot: 'bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.8)]',
+      trigger: 'bg-white/[0.06] border-white/15 hover:border-white/30 text-white hover:bg-white/[0.1]',
+      panel: 'bg-[#0b101b]/96 border-white/20 shadow-[0_16px_36px_rgba(0,0,0,0.78)] text-white',
+      itemActive: 'text-white bg-white/12 font-bold',
+      itemIdle: 'text-gray-300 hover:bg-white/5 hover:text-white',
+      connectBtn: 'bg-gradient-to-r from-white to-[#c8e6ff] text-[#050811] hover:brightness-110 shadow-lg shadow-white/10 font-black',
+      disconnectBtn: 'bg-rose-500/10 border border-rose-500/30 text-rose-400 hover:bg-rose-500 hover:text-white',
+      keyInput: 'bg-white/5 border border-white/15 text-white placeholder-slate-500 focus:border-white/40 focus:bg-white/10'
+    }
+  }
+  return {
+    label: 'text-text-muted',
+    divider: 'bg-white/5',
+    caret: 'text-text-muted',
+    dot: 'bg-[#00f3ff]',
+    trigger: 'bg-[#141414] border-white/10 hover:border-[#00f3ff]/40 text-white rounded-lg',
+    panel: 'bg-[#0e0e14] border-white/10 shadow-[0_10px_30px_rgba(0,0,0,0.8)] text-gray-300 rounded-lg',
+    itemActive: 'text-[#00f3ff] bg-[#00f3ff]/10 font-bold',
+    itemIdle: 'text-gray-300 hover:bg-white/5 hover:text-white',
+    connectBtn: 'bg-[#141414] border border-primary/50 text-primary hover:bg-primary hover:text-black',
+    disconnectBtn: 'bg-[#141414] border border-red-500/30 text-red-500 hover:bg-red-500 hover:text-white',
+    keyInput: 'bg-[#141414] border-white/5 text-primary placeholder-gray-500 focus:border-primary'
+  }
+})
+
 const inputKey = ref('')
 
-const selectNode = (id: string) => !authStore.isProcessing && authStore.selectedNode !== id && authStore.connect(id)
 const handleConnect = async () => {
   const res: any = await authStore.connect(authStore.selectedNode, inputKey.value.trim() || undefined)
   if (res && res.success === false && res.error === 'ERR_INVALID_NODE_KEY') {

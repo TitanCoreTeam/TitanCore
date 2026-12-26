@@ -5,6 +5,7 @@ import { Db } from '../db'
 import { SteamDetector } from './SteamDetector'
 import { ModeSwitchService } from './ModeSwitchService'
 import { titanFetch } from '../TitanNet'
+import { LruMap } from '../utils/LruMap'
 
 interface PatternTarget {
   category: 'pattern' | 'ipc'
@@ -14,7 +15,7 @@ interface PatternTarget {
 }
 
 export class PatternSyncService {
-  private static shaCache = new Map<string, { mtimeMs: number; size: number; hash: string }>()
+  private static shaCache = new LruMap<string, { mtimeMs: number; size: number; hash: string }>(1000)
   private static syncPromise: Promise<{ pulled: number; missing: string[]; error?: string }> | null = null
 
   /**

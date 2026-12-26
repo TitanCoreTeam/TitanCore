@@ -37,6 +37,10 @@ interface NativeLaunchResult {
 export class SteamLaunchService {
   private static busy = false
 
+  static isBusy(): boolean {
+    return this.busy
+  }
+
   private static loadNative(): any {
     return WinNative.getNativeModule()
   }
@@ -117,7 +121,7 @@ export class SteamLaunchService {
 
   // 一键启动: 关净 Steam -> (纯净)预写分流标记 -> 注入启动 -> 失败自动重试/降级
   static async launchSteam(): Promise<LaunchSteamResult> {
-    if (this.busy) return { success: false, handshake: false, error: 'BUSY' }
+    if (this.busy || ModeSwitchService.isBusy() || TitanProtocol.hasActiveDeployment()) return { success: false, handshake: false, error: 'BUSY' }
     this.busy = true
     try {
       const det = await SteamDetector.detect()
@@ -169,31 +173,33 @@ export class SteamLaunchService {
       // 按需异步预热已入库游戏（仅按 <appId>.lua 文件名）的本地成就 Schema，永不阻塞启动
       AchievementSyncService.warmupInstalledLuaSchemas(ostRoot).catch(() => {})
 
-      // 账号闸前置决策：非白名单账号不注入，主号保护启动（根本不进内存）
-      const gate = CloudSaveService.getActiveAccountGate(steamPath)
-      if (gate.enabled && gate.ids.length > 0) {
-        const predicted = this.predictActiveSteamAccount(steamPath)
-        if (predicted) {
-          const isWhitelisted = gate.ids.includes(predicted.steamId64)
-          if (!isWhitelisted) {
-            console.info(`[SteamLaunchService] 主号保护启动（账号 ${predicted.steamId64} [${predicted.accountName || predicted.personaName}] 不在白名单）`)
-            // 确保纯净模式分流处于关闭状态
-            if (fs.existsSync(tomlPath)) {
-              ModeSwitchService.setTomlKey(tomlPath, 'diversion', 'enabled', 'false')
+      // 账号闸前置决策：仅纯净模式支持零加载主号保护启动（经典模式 DLL 驻留 Steam 根目录，交由运行时 titan_account_gate.lua 裁决）
+      if (mode === 'pure') {
+        const gate = CloudSaveService.getActiveAccountGate(steamPath)
+        if (gate.enabled && gate.ids.length > 0) {
+          const predicted = this.predictActiveSteamAccount(steamPath)
+          if (predicted) {
+            const isWhitelisted = gate.ids.includes(predicted.steamId64)
+            if (!isWhitelisted) {
+              console.info(`[SteamLaunchService] 主号保护启动（账号 ${predicted.steamId64} [${predicted.accountName || predicted.personaName}] 不在白名单）`)
+              // 确保纯净模式分流处于关闭状态
+              if (fs.existsSync(tomlPath)) {
+                ModeSwitchService.setTomlKey(tomlPath, 'diversion', 'enabled', 'false')
+              }
+              // 不注入，走裸启动分支，显式覆盖 env 并剥离 CR_STATE_DIR
+              this.plainLaunch(steamExe, true)
+              return {
+                success: true,
+                handshake: false,
+                protected: true,
+                account: predicted.steamId64,
+                accountName: predicted.accountName || predicted.personaName
+              }
             }
-            // 不注入，走裸启动分支，显式覆盖 env 并剥离 CR_STATE_DIR
-            this.plainLaunch(steamExe, true)
-            return {
-              success: true,
-              handshake: false,
-              protected: true,
-              account: predicted.steamId64,
-              accountName: predicted.accountName || predicted.personaName
-            }
+            console.info(`[SteamLaunchService] 账号闸前置校验通过（账号 ${predicted.steamId64} 处于白名单），继续注入流程`)
+          } else {
+            console.warn('[SteamLaunchService] 账号闸已开启，但未能预判当前 Steam 账号，进入既定注入流程，由运行时账号闸兜底')
           }
-          console.info(`[SteamLaunchService] 账号闸前置校验通过（账号 ${predicted.steamId64} 处于白名单），继续注入流程`)
-        } else {
-          console.warn('[SteamLaunchService] 账号闸已开启，但未能预判当前 Steam 账号，进入既定注入流程，由运行时账号闸兜底')
         }
       }
 
@@ -207,10 +213,11 @@ export class SteamLaunchService {
         return { success: true, handshake: false }
       }
 
-      // 纯净模式: 预写启用分流(启动前定案; 最终失败回滚 false)
-      ModeSwitchService.setTomlKey(tomlPath, 'diversion', 'enabled', 'true')
-
+      // Check runtime artifacts before enabling diversion so degraded fallback never leaves diversion.enabled = true
       if (!native || !runtimeDllPath) {
+        if (fs.existsSync(tomlPath)) {
+          ModeSwitchService.setTomlKey(tomlPath, 'diversion', 'enabled', 'false')
+        }
         this.plainLaunch(steamExe)
         return {
           success: true,
@@ -221,6 +228,9 @@ export class SteamLaunchService {
           ...(patternFailed ? { patternFailed: true } : {})
         }
       }
+
+      // 纯净模式: 预写启用分流(启动前定案; 最终失败回滚 false)
+      ModeSwitchService.setTomlKey(tomlPath, 'diversion', 'enabled', 'true')
 
       const timeouts = [25000, 35000]
       for (let attempt = 0; attempt < timeouts.length; attempt++) {
@@ -256,9 +266,9 @@ export class SteamLaunchService {
     }
   }
 
-  // 原生干净启动: 彻底不加载任何辅助或注入插件，纯原生拉起 steam.exe
+  // 原生干净启动: 彻底不加载任何辅助或注入插件，纯原生拉起 steam.exe（经典模式根目录代理文件仍由运行时裁决）
   static async launchSteamNative(): Promise<{ success: boolean; native: boolean; error?: string }> {
-    if (this.busy) return { success: false, native: true, error: 'BUSY' }
+    if (this.busy || ModeSwitchService.isBusy() || TitanProtocol.hasActiveDeployment()) return { success: false, native: true, error: 'BUSY' }
     this.busy = true
     try {
       const det = await SteamDetector.detect()
@@ -275,26 +285,6 @@ export class SteamLaunchService {
       return { success: false, native: true, error: TitanProtocol.translateError(e, 'ERR_LAUNCH_FAILED') }
     } finally {
       this.busy = false
-    }
-  }
-
-  // 一键直达 Steam 录屏与截图管理面板（若 Steam 未启动，先走受管启动防绕过纯净注入）
-  static async openSteamMedia(): Promise<{ success: boolean; launched?: boolean; error?: string }> {
-    try {
-      const running = WinNative.isProcessRunning('steam.exe')
-      if (!running) {
-        const launchRes = await this.launchSteam()
-        if (!launchRes.success) {
-          return { success: false, error: launchRes.error || 'ERR_LAUNCH_FAILED' }
-        }
-        // 等待刚拉起的 Steam 客户端完成基础 IPC 与协议监听后再触发跳转
-        await new Promise((r) => setTimeout(r, 1200))
-      }
-      await shell.openExternal('steam://open/media')
-      return { success: true, launched: !running }
-    } catch (e: any) {
-      console.error('[SteamLaunchService] 打开 Steam 录屏与截图异常:', e?.message)
-      return { success: false, error: TitanProtocol.translateError(e, 'ERR_OPEN_MEDIA_FAILED') }
     }
   }
 

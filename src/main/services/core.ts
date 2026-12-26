@@ -1,5 +1,5 @@
 // 文件路径: \src\main\services\core.ts
-import { ipcMain, BrowserWindow, shell, dialog, app, protocol, net } from 'electron'
+import { ipcMain, BrowserWindow, shell, dialog, app, protocol, net, clipboard } from 'electron'
 import fs from 'node:fs'
 import os from 'node:os'
 import crypto from 'node:crypto'
@@ -38,6 +38,7 @@ import { DepotHealerService } from './DepotHealerService'
 import { AchievementSyncService } from './AchievementSyncService'
 import { TitanGuardService } from './TitanGuardService'
 import { WinNative } from '../utils/winNative'
+import { LruMap } from '../utils/LruMap'
 
 // 进程保活：杜绝 dev 调试时因微小未捕获异步异常导致闪退
 process.on('uncaughtException', (err) => {
@@ -65,6 +66,9 @@ const formatNodeLabel = (nodeId?: string | null): string => {
 let activeNodeUrls: Record<string, string> | null = null
 let currentConnectedNode: string | null = null
 let mainWindowRef: BrowserWindow | null = null
+let manifestSyncDelayTimer: ReturnType<typeof setTimeout> | null = null
+let manifestSyncIntervalTimer: ReturnType<typeof setInterval> | null = null
+let manifestSyncCleanupBound = false
 let serverUrl: string = ''
 let activeResetSession: { uid: number; ticket: string; expire: number } | null = null
 
@@ -270,6 +274,24 @@ export const autoConnect = async () => {
   }
 }
 
+// Actively verify current cloud node and auto-failover via 4-node ladder racing if unreachable
+async function probeAndHealCloudNode(): Promise<{ ok: boolean; switched: boolean }> {
+  const prevNode = currentConnectedNode
+  if (prevNode) {
+    const quick = await doConnect(prevNode, 3500)
+    if (quick.success) {
+      return { ok: true, switched: false }
+    }
+    // Clear stale node id before racing so autoConnect outcome is unambiguous
+    currentConnectedNode = null
+  }
+  await autoConnect()
+  if (currentConnectedNode) {
+    return { ok: true, switched: !prevNode || currentConnectedNode !== prevNode }
+  }
+  return { ok: false, switched: false }
+}
+
 async function requestBase64<T>(endpoint: string, body: object): Promise<{ data: T | null; err?: string }> {
   if (!serverUrl) return { data: null, err: 'ERR_SERVER_REQUIRED' }
   try {
@@ -349,6 +371,18 @@ async function postLoginSync(userId: number, username: string): Promise<{ succes
   return { success: true }
 }
 
+let smallToolSyncTimer: NodeJS.Timeout | null = null
+function scheduleSmallToolSync() {
+  if (smallToolSyncTimer) {
+    clearTimeout(smallToolSyncTimer)
+    smallToolSyncTimer = null
+  }
+  smallToolSyncTimer = setTimeout(() => {
+    smallToolSyncTimer = null
+    ToolService.syncInstalledSmallToolsInBackground(data => safeSend('tools:changed', data)).catch(() => {})
+  }, 8000)
+}
+
 export async function syncProfile(): Promise<boolean> {
   const ticket = Db.getEncrypted<any>('auth_ticket')
   if (!ticket?.token || !ticket?.userId) return false
@@ -382,6 +416,7 @@ const issueTicket = async (data: any, identifier: string, expire: number): Promi
   setTimeout(() => {
     PatternSyncService.validatePatterns().catch(() => {})
   }, 3000)
+  scheduleSmallToolSync()
   return { success: true, msg: 'SUCCESS_AUTH' }
 }
 
@@ -446,14 +481,58 @@ async function handleLogin(identification: string, password: string) {
   return data?.access_token ? await issueTicket(data, identification, 7200) : { success: false, msg: 'ERR_INVALID_CREDENTIALS' }
 }
 
-// Anti-abuse registration challenge hook (production solver omitted in public open-source build)
-async function fetchRegistrationChallengeFields(): Promise<Record<string, any>> {
-  return {}
+async function solveRegPow(nonce: string, difficulty: number): Promise<string> {
+  const diff = Math.min(22, Math.max(1, Math.trunc(difficulty)))
+  const fullBytes = diff >> 3
+  const remBits = diff & 7
+  const mask = remBits ? ((0xff << (8 - remBits)) & 0xff) : 0
+  const maxIter = 5_000_000
+  for (let sol = 0; sol < maxIter; sol++) {
+    const h = crypto.createHash('sha256').update(`${nonce}:${sol}`).digest()
+    let ok = true
+    for (let i = 0; i < fullBytes; i++) {
+      if (h[i] !== 0) { ok = false; break }
+    }
+    if (ok && remBits && (h[fullBytes] & mask) !== 0) ok = false
+    if (ok) return String(sol)
+    if ((sol & 8191) === 8191) {
+      await new Promise<void>(r => setImmediate(r))
+    }
+  }
+  return ''
+}
+
+async function fetchAndSolveRegPow(): Promise<Record<string, any>> {
+  const sUrl = serverUrl || Db.get<any>('app_seed_config')?.serverUrl || ''
+  if (!sUrl) return {}
+  try {
+    const res = await titanFetch(`${sUrl}/titan/titan_register.php`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'challenge' }),
+      signal: AbortSignal.timeout(5000)
+    })
+    if (!res.ok) return {}
+    const json = await res.json().catch(() => null) as any
+    const d = json?.data
+    if (json?.code !== 200 || !d?.nonce || !d?.sig || !d?.difficulty || !d?.ts) return {}
+    const solution = await solveRegPow(String(d.nonce), Number(d.difficulty))
+    if (!solution) return {}
+    return {
+      pow_nonce: String(d.nonce),
+      pow_ts: Number(d.ts),
+      pow_diff: Number(d.difficulty),
+      pow_sig: String(d.sig),
+      pow_solution: solution
+    }
+  } catch {
+    return {}
+  }
 }
 
 async function handleRegister(username: string, email: string, password: string) {
-  const challengeFields = await fetchRegistrationChallengeFields()
-  const result = await requestBase64<any>('/titan/titan_register.php', { username, email, password, ...challengeFields, ...getClientDeviceMeta() })
+  const powFields = await fetchAndSolveRegPow()
+  const result = await requestBase64<any>('/titan/titan_register.php', { username, email, password, ...powFields, ...getClientDeviceMeta() })
   if (result.err) return { success: false, msg: result.err }
   const data = result.data
   return data?.access_token ? await issueTicket(data, username, 3600) : { success: false, msg: 'ERR_REGISTER_REJECTED' }
@@ -508,6 +587,7 @@ export async function autoLogin() {
     setTimeout(() => {
       PatternSyncService.validatePatterns().catch(() => {})
     }, 3000)
+    scheduleSmallToolSync()
   }
 }
 
@@ -591,6 +671,78 @@ async function fetchSecureLinkDirect(resourceId: string, sUrl: string): Promise<
 }
 
 let isAppFirstLaunch = false
+
+export async function launchTitanGame(appId: string, options?: { onlineFix?: boolean; realAppId?: boolean }): Promise<{ success: boolean; msg: string }> {
+  const cleanAppId = String(appId).replace(/^steam_gate_/, '').trim()
+  if (!/^\d+$/.test(cleanAppId)) return { success: false, msg: 'ERR_INVALID_APPID' }
+
+  try {
+    const det = await SteamDetector.detect().catch(() => null)
+    const steamPath = det?.path || ''
+    const mode = ModeSwitchService.getMode()
+
+    // 纯净模式防漏守护：Steam 未运行时全自动拉起纯净注入版 Steam，已运行则直接复用避免频繁重启
+    if (mode === 'pure' && !WinNative.isProcessRunning('steam.exe')) {
+      const steamRes = await SteamLaunchService.launchSteam()
+      if (!steamRes.success) {
+        return { success: false, msg: steamRes.error || 'ERR_PURE_STEAM_LAUNCH_FAILED' }
+      }
+      // 等待刚拉起的 Steam 完成基础 IPC 与协议就绪
+      await new Promise((r) => setTimeout(r, 1500))
+    }
+
+    // 本地守护启动联动：跟随活根读取 appid.lua 并按目录自动识别引擎挂载护航
+    const guardRes = await TitanGuardService.armInjector(cleanAppId, steamPath)
+
+    const extraArgs: string[] = []
+    if (options?.onlineFix) {
+      extraArgs.push('-onlinefix')
+      if (options.realAppId) extraArgs.push('-realappid')
+    }
+    if (guardRes.engine === 'electron' && guardRes.proxyPort) {
+      extraArgs.push(`--proxy-server=http://127.0.0.1:${guardRes.proxyPort}`, '--ignore-certificate-errors')
+    }
+
+    if (extraArgs.length > 0) {
+      const launchUri = `steam://run/${cleanAppId}//${encodeURIComponent(extraArgs.join(' '))}/`
+      const steamExe = steamPath ? path.join(steamPath, 'steam.exe') : ''
+      if (steamExe && fs.existsSync(steamExe)) {
+        const cleanEnv = { ...process.env, CR_STATE_DIR: ModeSwitchService.ostDir }
+        const spawned = await new Promise<boolean>((resolve) => {
+          let settled = false
+          const done = (ok: boolean) => {
+            if (settled) return
+            settled = true
+            resolve(ok)
+          }
+          try {
+            const child = spawn(steamExe, ['-applaunch', cleanAppId, ...extraArgs], {
+              detached: true,
+              stdio: 'ignore',
+              cwd: path.dirname(steamExe),
+              env: cleanEnv
+            })
+            child.once('error', () => done(false))
+            child.once('spawn', () => {
+              child.unref()
+              done(true)
+            })
+          } catch {
+            done(false)
+          }
+        })
+        if (spawned) return { success: true, msg: 'LAUNCH_OK' }
+      }
+      await shell.openExternal(launchUri)
+      return { success: true, msg: 'LAUNCH_OK' }
+    }
+
+    await shell.openExternal(`steam://run/${cleanAppId}`)
+    return { success: true, msg: 'LAUNCH_OK' }
+  } catch (e: any) {
+    return { success: false, msg: e?.message || 'ERR_LAUNCH_FAILED' }
+  }
+}
 
 export function initCore(mainWindow: BrowserWindow, isFirstLaunch = false) {
   isAppFirstLaunch = isFirstLaunch
@@ -953,25 +1105,122 @@ export function initCore(mainWindow: BrowserWindow, isFirstLaunch = false) {
     return res
   })
 
+  // Local registry reads use native Unicode WinNative.regReadString to avoid GBK mojibake
+
+  const extractExeFromCommand = (cmd: string): string => {
+    const trimmed = cmd.trim()
+    if (!trimmed) return ''
+    if (trimmed.startsWith('"')) {
+      const end = trimmed.indexOf('"', 1)
+      return end > 1 ? trimmed.slice(1, end).trim() : ''
+    }
+    const exeMatch = trimmed.match(/^(.+?\.exe)(?:\s|$)/i)
+    return exeMatch ? exeMatch[1].trim() : trimmed.split(/\s+/)[0]
+  }
+
+  const isCommandRegistryHealthy = (subKey: string): boolean => {
+    // Only bypass health check when the native bridge itself failed to load
+    if (!WinNative.getNativeModule()) return true
+    try {
+      // Read via native Unicode Win32 API to avoid GBK/CP936 mojibake on Chinese user/install paths
+      const defaultCmd = (WinNative.regReadString('HKCR', subKey, '') || '').trim()
+      if (!defaultCmd) {
+        const delegateExecute = (WinNative.regReadString('HKCR', subKey, 'DelegateExecute') || '').trim()
+        return delegateExecute.length > 0
+      }
+      const expanded = defaultCmd.replace(/%([^%]+)%/g, (_m, name) => process.env[name] || `%${name}%`)
+      const exePath = extractExeFromCommand(expanded)
+      if (!exePath || !/^[a-zA-Z]:\\/.test(exePath)) return true
+      return fs.existsSync(exePath)
+    } catch {
+      return true
+    }
+  }
+
+  const isWinProtocolHandlerHealthy = (scheme: string): boolean => {
+    if (process.platform !== 'win32') return true
+    if (!WinNative.getNativeModule()) return true
+    try {
+      const progId = (WinNative.regReadString(
+        'HKCU',
+        `Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\${scheme}\\UserChoice`,
+        'ProgId'
+      ) || '').trim()
+      if (progId) {
+        return isCommandRegistryHealthy(`${progId}\\shell\\open\\command`)
+      }
+    } catch {
+      return true
+    }
+    return isCommandRegistryHealthy(`${scheme}\\shell\\open\\command`)
+  }
+
+  const tryLaunchInstalledBrowser = async (url: string): Promise<boolean> => {
+    if (process.platform !== 'win32') return false
+    const candidates = [
+      path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Microsoft\\Edge\\Application\\msedge.exe'),
+      path.join(process.env['ProgramFiles'] || 'C:\\Program Files', 'Microsoft\\Edge\\Application\\msedge.exe'),
+      path.join(process.env['ProgramFiles'] || 'C:\\Program Files', 'Google\\Chrome\\Application\\chrome.exe'),
+      path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Google\\Chrome\\Application\\chrome.exe'),
+      path.join(process.env['LOCALAPPDATA'] || '', 'Google\\Chrome\\Application\\chrome.exe'),
+      path.join(process.env['ProgramFiles'] || 'C:\\Program Files', 'Mozilla Firefox\\firefox.exe'),
+      path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Mozilla Firefox\\firefox.exe'),
+      path.join(process.env['ProgramFiles'] || 'C:\\Program Files', 'BraveSoftware\\Brave-Browser\\Application\\brave.exe')
+    ].filter(p => p && fs.existsSync(p))
+
+    for (const exe of candidates) {
+      const ok = await new Promise<boolean>((resolve) => {
+        let settled = false
+        const finish = (v: boolean) => { if (!settled) { settled = true; resolve(v) } }
+        try {
+          const child = spawn(exe, [url], { detached: true, stdio: 'ignore' })
+          child.once('error', () => finish(false))
+          child.once('spawn', () => { child.unref(); finish(true) })
+        } catch {
+          finish(false)
+        }
+      })
+      if (ok) return true
+    }
+    return false
+  }
+
   ipcMain.removeHandler('sys:open-external')
   ipcMain.handle('sys:open-external', async (_e, url: string) => {
-    if (url && (url.startsWith('http://') || url.startsWith('https://'))) {
-      try {
-        await shell.openExternal(url)
-        return { success: true }
-      } catch {
-        try {
-          // two-stage self-heal: route through explorer.exe when default-browser handle is broken
-          const child = spawn('explorer.exe', [url], { detached: true, stdio: 'ignore' })
-          child.unref()
-          return { success: true }
-        } catch (err: any) {
-          console.error('[sys:open-external] explorer fallback failed:', err)
-          return { success: false, msg: 'ERR_OPEN_EXTERNAL_FAILED' }
+    let parsed: URL | null = null
+    try {
+      if (typeof url === 'string' && !/[\r\n]/.test(url)) {
+        const candidate = new URL(url)
+        if (candidate.protocol === 'http:' || candidate.protocol === 'https:') {
+          parsed = candidate
         }
       }
+    } catch { }
+    if (!parsed) {
+      return { success: false, msg: 'ERR_INVALID_URL' }
     }
-    return { success: false, msg: 'ERR_INVALID_URL' }
+    const safeUrl = parsed.toString()
+    const scheme = parsed.protocol === 'https:' ? 'https' : 'http'
+    const handlerHealthy = isWinProtocolHandlerHealthy(scheme)
+    if (handlerHealthy) {
+      try {
+        await shell.openExternal(safeUrl)
+        return { success: true }
+      } catch (err: any) {
+        console.warn('[sys:open-external] shell.openExternal failed:', err?.message || err)
+      }
+    } else {
+      console.warn(`[sys:open-external] broken ${scheme} protocol association detected, skipping ShellExecute`)
+    }
+
+    // Fallback directly to an installed browser exe to avoid Windows "找不到应用程序" dialog
+    const browserLaunched = await tryLaunchInstalledBrowser(safeUrl)
+    if (browserLaunched) {
+      return { success: true, fallback: 'browser' }
+    }
+
+    try { clipboard.writeText(safeUrl) } catch { }
+    return { success: false, msg: 'ERR_OPEN_EXTERNAL_FAILED' }
   })
 
   ipcMain.removeHandler('sys:get-discovery-list')
@@ -1068,7 +1317,7 @@ export function initCore(mainWindow: BrowserWindow, isFirstLaunch = false) {
     }
   })
 
-  const tcdbMetaCache = new Map<string, { meta: Record<string, any> | null; ts: number }>()
+  const tcdbMetaCache = new LruMap<string, Record<string, any> | null>(1000, 15 * 60 * 1000)
   ipcMain.removeHandler('sys:get-tcdb-meta')
   ipcMain.handle('sys:get-tcdb-meta', async (_e, appId: string, country?: string) => {
     const cleanId = String(appId || '').replace(/^(?:steam_gate_|titan_protocol_)/, '').trim()
@@ -1077,8 +1326,8 @@ export function initCore(mainWindow: BrowserWindow, isFirstLaunch = false) {
     const cc = ['CN', 'TW', 'US', 'HK', 'JP', 'GB', 'EU'].includes(rawCc) ? rawCc : 'CN'
     const cacheKey = `${cleanId}:${cc}`
     const cached = tcdbMetaCache.get(cacheKey)
-    if (cached && Date.now() - cached.ts < 15 * 60 * 1000) {
-      return { success: true, meta: cached.meta }
+    if (cached !== undefined) {
+      return { success: true, meta: cached }
     }
 
     const sUrl = Db.get<any>('app_seed_config')?.serverUrl || serverUrl
@@ -1099,7 +1348,7 @@ export function initCore(mainWindow: BrowserWindow, isFirstLaunch = false) {
         try { decrypted = JSON.parse(decrypted) } catch {}
       }
       const meta = decrypted?.meta || decrypted?.data?.meta || null
-      tcdbMetaCache.set(cacheKey, { meta, ts: Date.now() })
+      tcdbMetaCache.set(cacheKey, meta)
       return { success: true, meta }
     } catch {
       return { success: false, meta: null }
@@ -1254,75 +1503,7 @@ export function initCore(mainWindow: BrowserWindow, isFirstLaunch = false) {
   // 纯净原生极速拉起：0毫秒IO、零误报、交由 Steam 原生调度决策
   ipcMain.removeHandler('titan:launch-game')
   ipcMain.handle('titan:launch-game', async (_e, appId: string, options?: { onlineFix?: boolean; realAppId?: boolean }) => {
-    const cleanAppId = String(appId).replace(/^steam_gate_/, '').trim()
-    if (!/^\d+$/.test(cleanAppId)) return { success: false, msg: 'ERR_INVALID_APPID' }
-
-    try {
-      const det = await SteamDetector.detect().catch(() => null)
-      const steamPath = det?.path || ''
-      const mode = ModeSwitchService.getMode()
-
-      // 纯净模式防漏守护：Steam 未运行时全自动拉起纯净注入版 Steam，经典模式无需防漏
-      if (mode === 'pure' && !WinNative.isProcessRunning('steam.exe')) {
-        const steamRes = await SteamLaunchService.launchSteam()
-        if (!steamRes.success) {
-          return { success: false, msg: steamRes.error || 'ERR_PURE_STEAM_LAUNCH_FAILED' }
-        }
-        // 等待刚拉起的 Steam 完成基础 IPC 与协议就绪
-        await new Promise((r) => setTimeout(r, 1500))
-      }
-
-      // 本地守护启动联动：跟随活根读取 appid.lua 并按目录自动识别引擎挂载护航
-      const guardRes = await TitanGuardService.armInjector(cleanAppId, steamPath)
-
-      const extraArgs: string[] = []
-      if (options?.onlineFix) {
-        extraArgs.push('-onlinefix')
-        if (options.realAppId) extraArgs.push('-realappid')
-      }
-      if (guardRes.engine === 'electron' && guardRes.proxyPort) {
-        extraArgs.push(`--proxy-server=http://127.0.0.1:${guardRes.proxyPort}`, '--ignore-certificate-errors')
-      }
-
-      if (extraArgs.length > 0) {
-        const launchUri = `steam://run/${cleanAppId}//${encodeURIComponent(extraArgs.join(' '))}/`
-        const steamExe = steamPath ? path.join(steamPath, 'steam.exe') : ''
-        if (steamExe && fs.existsSync(steamExe)) {
-          const cleanEnv = { ...process.env, CR_STATE_DIR: ModeSwitchService.ostDir }
-          const spawned = await new Promise<boolean>((resolve) => {
-            let settled = false
-            const done = (ok: boolean) => {
-              if (settled) return
-              settled = true
-              resolve(ok)
-            }
-            try {
-              const child = spawn(steamExe, ['-applaunch', cleanAppId, ...extraArgs], {
-                detached: true,
-                stdio: 'ignore',
-                cwd: path.dirname(steamExe),
-                env: cleanEnv
-              })
-              child.once('error', () => done(false))
-              child.once('spawn', () => {
-                child.unref()
-                done(true)
-              })
-            } catch {
-              done(false)
-            }
-          })
-          if (spawned) return { success: true, msg: 'LAUNCH_OK' }
-        }
-        await shell.openExternal(launchUri)
-        return { success: true, msg: 'LAUNCH_OK' }
-      }
-
-      await shell.openExternal(`steam://run/${cleanAppId}`)
-      return { success: true, msg: 'LAUNCH_OK' }
-    } catch (e: any) {
-      return { success: false, msg: e?.message || 'ERR_LAUNCH_FAILED' }
-    }
+    return await launchTitanGame(appId, options)
   })
 
   // ===================== 扩展诊断：修复建议死区 =====================
@@ -1333,13 +1514,27 @@ export function initCore(mainWindow: BrowserWindow, isFirstLaunch = false) {
     if (!steamPath) return { success: false, msg: 'ERR_STEAM_MISSING', data: [] }
 
     const engine = 'ost' as const
-    if (!EngineService.getManifestProbeResult()) {
-      await EngineService.probeManifestNodes().catch(() => {})
-    }
+    const cloudProbe = await probeAndHealCloudNode().catch(() => ({ ok: false, switched: false }))
+    await EngineService.probeManifestNodes().catch(() => {})
     const probeResult = EngineService.getManifestProbeResult()
     const results = await TitanProtocol.runDiagnostics(steamPath, engine, probeResult)
 
     const filtered = results
+
+    const cloudNodeItem = {
+      name: 'DIAG_CLOUD_NODE',
+      ok: cloudProbe.ok,
+      message: cloudProbe.ok
+        ? (cloudProbe.switched ? 'DIAG_CLOUD_SWITCHED' : 'DIAG_CLOUD_OK')
+        : 'DIAG_CLOUD_FAIL'
+    }
+    const manifestIdx = filtered.findIndex(r => r.name === 'DIAG_MANIFEST_URL')
+    if (manifestIdx >= 0) filtered.splice(manifestIdx, 0, cloudNodeItem)
+    else {
+      const advIdx = filtered.findIndex(r => r.name === 'DIAG_ADVICE')
+      if (advIdx >= 0) filtered.splice(advIdx, 0, cloudNodeItem)
+      else filtered.push(cloudNodeItem)
+    }
 
     const tomlItem = PatternSyncService.diagnoseAlignment(steamPath)
     const gameCfgIndex = filtered.findIndex(r => r.name === 'DIAG_GAME_CFG')
@@ -1585,17 +1780,35 @@ export function initCore(mainWindow: BrowserWindow, isFirstLaunch = false) {
     return { success: true }
   })
 
-  setTimeout(() => {
+  if (manifestSyncDelayTimer) {
+    clearTimeout(manifestSyncDelayTimer)
+    manifestSyncDelayTimer = null
+  }
+  if (manifestSyncIntervalTimer) {
+    clearInterval(manifestSyncIntervalTimer)
+    manifestSyncIntervalTimer = null
+  }
+
+  manifestSyncDelayTimer = setTimeout(() => {
+    manifestSyncDelayTimer = null
     SteamDetector.detect().then(d => {
       if (d.path) LibraryService.syncManifestCache(d.path).catch(() => {})
     })
   }, 300_000)
 
-  setInterval(() => {
+  manifestSyncIntervalTimer = setInterval(() => {
     SteamDetector.detect().then(d => {
       if (d.path) LibraryService.syncManifestCache(d.path).catch(() => {})
     })
   }, 3_600_000)
+
+  if (!manifestSyncCleanupBound) {
+    manifestSyncCleanupBound = true
+    app.once('before-quit', () => {
+      if (manifestSyncDelayTimer) { clearTimeout(manifestSyncDelayTimer); manifestSyncDelayTimer = null }
+      if (manifestSyncIntervalTimer) { clearInterval(manifestSyncIntervalTimer); manifestSyncIntervalTimer = null }
+    })
+  }
 
   // 业务模块自治 IPC 挂载
   registerCloudSaveService()

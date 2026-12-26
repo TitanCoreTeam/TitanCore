@@ -2,13 +2,6 @@
 <!-- 初樱气泡主题 · 萌系鼠标点击樱花瓣与果冻气泡绽放特效层 (零常驻 rAF 开销、零内存泄漏) -->
 <template>
   <div class="pointer-events-none fixed inset-0 z-[9990] overflow-hidden select-none" aria-hidden="true">
-    <!-- 环境柔光微泡（纯 CSS 硬件合成层，营造甜美通透的二次元空气感） -->
-    <div v-if="!performanceMode" class="absolute inset-0 pointer-events-none">
-      <div class="sakura-ambient-orb orb-1"></div>
-      <div class="sakura-ambient-orb orb-2"></div>
-      <div class="sakura-ambient-orb orb-3"></div>
-    </div>
-
     <!-- 鼠标点击绽放的花瓣与果冻小气泡 -->
     <div
       v-for="burst in bursts"
@@ -211,51 +204,6 @@ onUnmounted(() => {
   100% {
     transform: translate3d(var(--tx, 20px), var(--ty, -20px), 0) scale(var(--scale, 1)) rotate(var(--rot, 90deg));
     opacity: 0;
-  }
-}
-
-.sakura-ambient-orb {
-  position: absolute;
-  border-radius: 9999px;
-  pointer-events: none;
-  background: radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.85) 0%, rgba(255, 214, 232, 0.35) 55%, rgba(255, 170, 206, 0.12) 100%);
-  box-shadow: inset 0 2px 6px rgba(255, 255, 255, 0.9), 0 8px 24px rgba(244, 140, 184, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.75);
-}
-
-.orb-1 {
-  width: 64px;
-  height: 64px;
-  top: 76px;
-  right: 48px;
-  opacity: 0.45;
-  animation: orbFloat 9s ease-in-out infinite;
-}
-
-.orb-2 {
-  width: 38px;
-  height: 38px;
-  bottom: 64px;
-  right: 120px;
-  opacity: 0.4;
-  animation: orbFloat 11s ease-in-out infinite reverse;
-}
-
-.orb-3 {
-  width: 26px;
-  height: 26px;
-  top: 160px;
-  left: 255px;
-  opacity: 0.35;
-  animation: orbFloat 8s ease-in-out 1.5s infinite;
-}
-
-@keyframes orbFloat {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  50% {
-    transform: translate3d(0, -10px, 0) scale(1.04);
   }
 }
 </style>

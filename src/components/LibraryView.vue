@@ -26,6 +26,17 @@
         {{ t('library.selectAll') }}
       </button>
       <select 
+        v-model="deployFilter"
+        class="h-9 px-3 border font-code cursor-pointer focus:outline-none"
+        :class="[
+          currentTheme === 'paper' ? 'text-[13px] font-medium bg-[#fffdf7] border-[rgba(90,78,56,0.16)] rounded-xl text-[#353024] focus:border-[#667b48] shadow-sm' : currentTheme === 'anime' ? 'text-xs bg-white border-pink-200 rounded-full text-slate-700 focus:border-pink-400 shadow-sm' : currentTheme === 'minimal' ? 'text-xs bg-[#0a0e17] border-white/10 rounded-xl text-white' : 'text-xs bg-[#0e1118] border-white/[0.1] rounded-lg text-white/80 focus:border-white/30'
+        ]"
+      >
+        <option value="all">{{ t('library.filterAll') }}</option>
+        <option value="deployed">{{ t('library.filterDeployed') }}</option>
+        <option value="favorite">{{ t('library.filterFavorite') }}</option>
+      </select>
+      <select 
         v-model="sortMode"
         class="h-9 px-3 border font-code cursor-pointer focus:outline-none"
         :class="[
@@ -37,6 +48,7 @@
         <option value="name">{{ t('library.sortName') }}</option>
       </select>
       <button 
+        v-if="!isFavOnlySelection"
         type="button"
         @click="batchRedeploy"
         :disabled="selectedIds.size === 0"
@@ -48,6 +60,7 @@
         {{ t('library.batchRedeploy') }}
       </button>
       <button 
+        v-if="!isFavOnlySelection"
         type="button"
         @click="batchToggleAutoUpdate"
         :disabled="selectedIds.size === 0"
@@ -59,6 +72,7 @@
         {{ allSelectedAutoUpdateOn ? t('library.contextMenu.disableUpdate') : t('library.contextMenu.enableUpdate') }}
       </button>
       <button 
+        v-if="!isFavOnlySelection"
         type="button"
         @click="batchUninstall"
         :disabled="selectedIds.size === 0"
@@ -80,16 +94,16 @@
       >
         {{ t('library.contextMenu.deleteRecord') }}
       </button>
-      <div class="w-px h-5 mx-1" :class="currentTheme === 'paper' ? 'bg-[rgba(90,78,56,0.13)]' : currentTheme === 'anime' ? 'bg-pink-200' : 'bg-white/10'"></div>
+      <div v-if="!isFavOnlySelection" class="w-px h-5 mx-1" :class="currentTheme === 'paper' ? 'bg-[rgba(90,78,56,0.13)]' : currentTheme === 'anime' ? 'bg-pink-200' : 'bg-white/10'"></div>
       <button 
         type="button"
-        @click="showBatchDeployModal"
+        @click="isFavOnlySelection ? batchDeploySelectedFavorites() : showBatchDeployModal()"
         class="h-9 px-4 flex items-center border transition-all duration-200 cursor-pointer whitespace-nowrap"
         :class="[
           currentTheme === 'paper' ? 'rounded-xl text-[13px] font-semibold tracking-[0.02em] border-[rgba(90,78,56,0.14)] text-[#353024] bg-[#fffdf7] hover:bg-[#f6ebd0] hover:text-[#352d1e] hover:border-[#d4b77b] shadow-sm' : currentTheme === 'anime' ? 'text-xs font-bold tracking-wider rounded-full border-pink-200 text-slate-700 bg-white/80 hover:bg-white hover:text-pink-600 shadow-sm' : currentTheme === 'minimal' ? 'text-xs font-bold tracking-wider rounded-xl border-white/10 text-white bg-white/[0.06] hover:bg-white/[0.12]' : 'text-xs font-bold tracking-wider rounded-[4px] border-white/10 text-zinc-400 bg-white/[0.02] hover:bg-[#00f3ff]/[0.04] hover:text-[#00f3ff] hover:border-[#00f3ff]/30'
         ]"
       >
-        {{ t('library.batchDeploy') }}
+        {{ isFavOnlySelection ? `${t('library.batchDeploy')} (${selectedProtocols.length})` : t('library.batchDeploy') }}
       </button>
       <div class="flex-1"></div>
       <span class="text-xs font-code mr-1" :class="currentTheme === 'paper' ? 'text-[#9b917e]' : currentTheme === 'anime' ? 'text-slate-400' : 'text-zinc-600'">{{ t('library.escExit') }}</span>
@@ -120,7 +134,7 @@
               : currentTheme === 'paper'
                 ? 'h-9 px-4 rounded-xl text-[13px] font-semibold tracking-[0.02em]'
                 : currentTheme === 'minimal' 
-                  ? 'h-9 px-5 rounded-full text-[13px] tracking-wide backdrop-blur-xl' 
+                  ? 'h-9 px-5 rounded-full text-[13px] tracking-wide' 
                   : 'h-10 px-6 text-xs font-bold tracking-wider uppercase rounded-[4px] border',
             activeFilter === tab 
               ? (currentTheme === 'anime' 
@@ -147,6 +161,54 @@
 
       <!-- 排列对齐：业务动作区与 tab 统一左排 -->
       <div class="flex items-center gap-2.5">
+        <div
+          v-if="activeFilter === 'titan_protocol' && (deployCounts.favorite > 0 || deployFilter !== 'all')"
+          class="flex items-center gap-1 p-0.5 border shrink-0"
+          :class="[
+            currentTheme === 'anime'
+              ? 'rounded-full border-[1.5px] border-[#ffd6e7] bg-white/80'
+              : currentTheme === 'paper'
+                ? 'rounded-xl border-[rgba(90,78,56,0.13)] bg-[#fffdf7]/90'
+                : currentTheme === 'minimal'
+                  ? 'rounded-full border-white/[0.14] bg-white/[0.08]'
+                  : 'rounded-[4px] border-white/10 bg-white/[0.02]'
+          ]"
+        >
+          <button
+            v-for="opt in deployFilterOptions"
+            :key="opt.id"
+            type="button"
+            @click="deployFilter = opt.id"
+            class="h-7 px-3 flex items-center gap-1 transition-all duration-150 cursor-pointer whitespace-nowrap"
+            :class="[
+              currentTheme === 'anime'
+                ? 'rounded-full text-[12px] font-bold'
+                : currentTheme === 'paper'
+                  ? 'rounded-[9px] text-[12.5px] font-semibold'
+                  : currentTheme === 'minimal'
+                    ? 'rounded-full text-[12px] font-semibold'
+                    : 'rounded-[3px] text-[11px] font-bold tracking-wider',
+              deployFilter === opt.id
+                ? (currentTheme === 'anime'
+                    ? 'bg-[#ff7eb3] text-white shadow-sm'
+                    : currentTheme === 'paper'
+                      ? 'bg-[#f2dfb4] text-[#352d1e] shadow-sm'
+                      : currentTheme === 'minimal'
+                        ? 'bg-white/[0.2] text-white'
+                        : 'bg-[#00f3ff]/20 text-[#00f3ff]')
+                : (currentTheme === 'anime'
+                    ? 'text-[#7a4e6b] hover:text-[#d63b7c]'
+                    : currentTheme === 'paper'
+                      ? 'text-[#6b6251] hover:text-[#353024]'
+                      : currentTheme === 'minimal'
+                        ? 'text-[#a3b8cc] hover:text-white'
+                        : 'text-zinc-400 hover:text-zinc-200')
+            ]"
+          >
+            <span>{{ opt.label }}</span>
+            <span class="opacity-70 text-[11px] font-code">{{ opt.count }}</span>
+          </button>
+        </div>
         <button 
           @click="showCloudSave"
           class="h-9 px-4 flex items-center border transition-all duration-200 cursor-pointer active:scale-95"
@@ -156,7 +218,7 @@
               : currentTheme === 'paper'
                 ? 'rounded-xl text-[13px] font-semibold tracking-[0.02em] border-[rgba(90,78,56,0.13)] text-[#3e635b] bg-[#fffdf7]/95 hover:bg-[#ebf3f0] hover:border-[#c1d7d1]'
                 : currentTheme === 'minimal'
-                  ? 'text-[12.5px] font-semibold tracking-wide rounded-full border-white/[0.16] text-[#c8d7e8] hover:text-white bg-white/[0.06] hover:bg-white/[0.13] backdrop-blur-xl shadow-[inset_0_1px_0.5px_rgba(255,255,255,0.25)]'
+                  ? 'text-[12.5px] font-semibold tracking-wide rounded-full border-white/[0.16] text-[#c8d7e8] hover:text-white bg-white/[0.08] hover:bg-white/[0.13] shadow-[inset_0_1px_0.5px_rgba(255,255,255,0.25)]'
                   : 'text-xs font-bold tracking-wider rounded-[4px] border-white/10 text-zinc-400 bg-white/[0.02] hover:bg-[#00f3ff]/[0.04] hover:text-[#00f3ff] hover:border-[#00f3ff]/30'
           ]"
         >
@@ -172,7 +234,7 @@
               : currentTheme === 'paper'
                 ? 'rounded-xl text-[13px] font-semibold tracking-[0.02em]'
                 : currentTheme === 'minimal'
-                  ? 'text-[12.5px] font-semibold tracking-wide rounded-full border-white/[0.16] text-[#c8d7e8] hover:text-white bg-white/[0.06] hover:bg-white/[0.13] backdrop-blur-xl shadow-[inset_0_1px_0.5px_rgba(255,255,255,0.25)]'
+                  ? 'text-[12.5px] font-semibold tracking-wide rounded-full border-white/[0.16] text-[#c8d7e8] hover:text-white bg-white/[0.08] hover:bg-white/[0.13] shadow-[inset_0_1px_0.5px_rgba(255,255,255,0.25)]'
                   : 'text-xs font-bold tracking-wider rounded-[4px]',
             manageMode 
               ? (currentTheme === 'anime' ? 'bg-[#ffe4ef] text-[#d63b7c] border-[#ff9ec7] shadow-sm' : currentTheme === 'paper' ? 'bg-[#f2dfb4] text-[#352d1e] border-[#d4b77b]' : currentTheme === 'minimal' ? 'bg-white/[0.18] text-white' : 'bg-white/[0.15] text-white border-white/30 font-semibold') 
@@ -183,8 +245,9 @@
           {{ manageMode ? t('library.exitManage') : t('library.batchManage') }}
         </button>
         <button
-          :disabled="openingSteamMedia"
-          @click="handleOpenSteamMedia"
+          v-if="patcherInstalled"
+          :disabled="openingPatcher"
+          @click="handleOpenPatcherTab"
           class="h-9 px-4 flex items-center border transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer active:scale-95"
           :class="[
             currentTheme === 'anime'
@@ -192,11 +255,11 @@
               : currentTheme === 'paper'
                 ? 'rounded-xl text-[13px] font-semibold tracking-[0.02em] border-[rgba(90,78,56,0.13)] text-[#353024] bg-[#fffdf7]/95 hover:bg-[#f6ebd0] hover:border-[#d4b77b] hover:text-[#352d1e]'
                 : currentTheme === 'minimal'
-                  ? 'text-[12.5px] font-semibold tracking-wide rounded-full border-white/[0.16] text-[#c8d7e8] hover:text-white bg-white/[0.06] hover:bg-white/[0.13] backdrop-blur-xl shadow-[inset_0_1px_0.5px_rgba(255,255,255,0.25)]'
+                  ? 'text-[12.5px] font-semibold tracking-wide rounded-full border-white/[0.16] text-[#c8d7e8] hover:text-white bg-white/[0.08] hover:bg-white/[0.13] shadow-[inset_0_1px_0.5px_rgba(255,255,255,0.25)]'
                   : 'text-xs font-bold tracking-wider rounded-[4px] border-white/10 text-zinc-400 bg-white/[0.02] hover:bg-[#00f3ff]/[0.04] hover:text-[#00f3ff] hover:border-[#00f3ff]/30'
           ]"
         >
-          {{ t('library.openSteamMedia') }}
+          {{ t('library.openPatcherTab') }}
         </button>
         <button 
           @click="handleRedeployAll"
@@ -207,7 +270,7 @@
               : currentTheme === 'paper'
                 ? 'rounded-xl text-[13px] font-semibold tracking-[0.02em] border-[rgba(90,78,56,0.13)] text-[#353024] bg-[#fffdf7]/95 hover:bg-[#f6ebd0] hover:border-[#d4b77b] hover:text-[#352d1e]'
                 : currentTheme === 'minimal'
-                  ? 'text-[12.5px] font-semibold tracking-wide rounded-full border-white/[0.16] text-[#c8d7e8] hover:text-white bg-white/[0.06] hover:bg-white/[0.13] backdrop-blur-xl shadow-[inset_0_1px_0.5px_rgba(255,255,255,0.25)]'
+                  ? 'text-[12.5px] font-semibold tracking-wide rounded-full border-white/[0.16] text-[#c8d7e8] hover:text-white bg-white/[0.08] hover:bg-white/[0.13] shadow-[inset_0_1px_0.5px_rgba(255,255,255,0.25)]'
                   : 'text-xs font-bold tracking-wider rounded-[4px] border-white/10 text-zinc-400 bg-white/[0.02] hover:bg-[#00f3ff]/[0.04] hover:text-[#00f3ff] hover:border-[#00f3ff]/30'
           ]"
         >
@@ -215,6 +278,27 @@
         </button>
       </div>
       <div class="flex-1"></div>
+      <select
+        v-if="activeFilter === 'titan_protocol' && (hasNonGameProtocols || typeFilter !== 'all')"
+        v-model="typeFilter"
+        class="h-9 px-3 border font-code cursor-pointer focus:outline-none shrink-0 transition-all duration-200"
+        :class="[
+          currentTheme === 'paper'
+            ? 'text-[12.5px] font-semibold bg-[#fffdf7]/95 border-[rgba(90,78,56,0.13)] rounded-xl text-[#353024] focus:border-[#667b48]'
+            : currentTheme === 'anime'
+              ? 'text-[12px] font-bold bg-white/90 border-[1.5px] border-[#ffd6e7] rounded-full text-[#7a4e6b] focus:border-[#ffa8ce]'
+              : currentTheme === 'minimal'
+                ? 'text-[12px] font-semibold bg-white/[0.08] border-white/[0.16] rounded-full text-[#c8d7e8]'
+                : 'text-xs font-bold bg-white/[0.02] border-white/10 rounded-[4px] text-zinc-300 focus:border-[#00f3ff]/40'
+        ]"
+      >
+        <option value="all" :class="currentTheme === 'paper' || currentTheme === 'anime' ? 'bg-white text-[#353024]' : 'bg-[#0e1118] text-white'">{{ t('library.typeFilterAll') }} ({{ itemTypeCounts.all }})</option>
+        <option value="game" :class="currentTheme === 'paper' || currentTheme === 'anime' ? 'bg-white text-[#353024]' : 'bg-[#0e1118] text-white'">{{ t('library.typeFilterGame') }} ({{ itemTypeCounts.game }})</option>
+        <option v-if="itemTypeCounts.dlc > 0 || typeFilter === 'dlc'" value="dlc" :class="currentTheme === 'paper' || currentTheme === 'anime' ? 'bg-white text-[#353024]' : 'bg-[#0e1118] text-white'">{{ t('card.badgeDlc') }} ({{ itemTypeCounts.dlc }})</option>
+        <option v-if="itemTypeCounts.music > 0 || typeFilter === 'music'" value="music" :class="currentTheme === 'paper' || currentTheme === 'anime' ? 'bg-white text-[#353024]' : 'bg-[#0e1118] text-white'">{{ t('card.badgeMusic') }} ({{ itemTypeCounts.music }})</option>
+        <option v-if="itemTypeCounts.software > 0 || typeFilter === 'software'" value="software" :class="currentTheme === 'paper' || currentTheme === 'anime' ? 'bg-white text-[#353024]' : 'bg-[#0e1118] text-white'">{{ t('card.badgeSoftware') }} ({{ itemTypeCounts.software }})</option>
+        <option v-if="itemTypeCounts.demo > 0 || typeFilter === 'demo'" value="demo" :class="currentTheme === 'paper' || currentTheme === 'anime' ? 'bg-white text-[#353024]' : 'bg-[#0e1118] text-white'">{{ t('card.badgeDemo') }} ({{ itemTypeCounts.demo }})</option>
+      </select>
       <button 
         @click="enterSearchMode"
         class="h-9 w-9 border flex items-center justify-center transition-all duration-200 cursor-pointer active:scale-95"
@@ -224,7 +308,7 @@
             : currentTheme === 'paper'
               ? 'rounded-xl border-[rgba(90,78,56,0.13)] bg-[#fffdf7]/95 text-[#353024] hover:bg-[#f6ebd0] hover:border-[#d4b77b] hover:text-[#352d1e]'
               : currentTheme === 'minimal'
-                ? 'rounded-full border-white/[0.16] bg-white/[0.06] text-[#c8d7e8] hover:text-white hover:bg-white/[0.14] backdrop-blur-xl shadow-[inset_0_1px_0.5px_rgba(255,255,255,0.25)]'
+                ? 'rounded-full border-white/[0.16] bg-white/[0.08] text-[#c8d7e8] hover:text-white hover:bg-white/[0.14] shadow-[inset_0_1px_0.5px_rgba(255,255,255,0.25)]'
                 : 'rounded-[4px] border-white/10 bg-white/[0.02] text-zinc-400 hover:text-[#00f3ff] hover:border-[#00f3ff]/40'
         ]"
         :title="t('library.searchMode.entry')"
@@ -267,7 +351,8 @@
     <!-- 资产卡片网格容器 -->
     <div class="flex-1 overflow-hidden relative z-10" :class="currentTheme === 'minimal' ? '-mx-7' : (currentTheme === 'paper' || currentTheme === 'anime' ? '-mx-5' : 'pb-2')">
       <VirtualList
-        v-if="filteredList.length > 0"
+        ref="virtualListRef"
+        v-if="props.active && filteredList.length > 0"
         :items="filteredList"
         :columns="currentColumns"
         :aspectRatio="themeAspectRatio"
@@ -280,7 +365,7 @@
           <div
             v-for="item in items"
             :key="item.id"
-            class="relative transition-all duration-200"
+            class="group/libcard relative transition-all duration-200"
             :class="[
               currentTheme === 'paper' ? 'rounded-[14px]' : currentTheme === 'anime' ? 'rounded-[24px]' : currentTheme === 'minimal' ? 'rounded-[16px]' : 'rounded-theme',
               manageMode && selectedIds.has(item.id) 
@@ -294,11 +379,12 @@
                 : ''
             ]"
             @click="manageMode && toggleSelectCard(item.id)"
+            @mouseleave="onCardWrapperLeave(item.id)"
           >
             <!-- 多选管理模式下的勾选框 -->
             <div
               v-if="manageMode"
-              class="absolute top-3 left-3 z-30 w-5 h-5 flex items-center justify-center cursor-pointer transition-colors backdrop-blur-md"
+              class="absolute top-3 left-3 z-30 w-5 h-5 flex items-center justify-center cursor-pointer transition-colors"
               :class="[
                 currentTheme === 'paper' ? 'rounded-md' : currentTheme === 'anime' ? 'rounded-full' : currentTheme === 'minimal' ? 'rounded-md' : 'rounded',
                 selectedIds.has(item.id) 
@@ -319,10 +405,10 @@
               :image="item.cover"
               :type="item.type"
               :is-in-library="true"
-              :is-installed="true"
+              :is-installed="item.installed !== false"
               :hide-controls="true"
               :local-steam-first="true"
-              :show-launch-button="true"
+              :show-launch-button="item.installed !== false"
               @launch="() => handleCardLaunch(item)"
               @contextmenu="handleCardContextMenu"
             />
@@ -334,10 +420,10 @@
               :image="item.cover"
               :type="item.type"
               :is-in-library="true"
-              :is-installed="true"
+              :is-installed="item.installed !== false"
               :hide-controls="true"
               :local-steam-first="true"
-              :show-launch-button="true"
+              :show-launch-button="item.installed !== false"
               @launch="() => handleCardLaunch(item)"
               @contextmenu="handleCardContextMenu"
             />
@@ -349,10 +435,10 @@
               :image="item.cover"
               :type="item.type"
               :is-in-library="true"
-              :is-installed="true"
+              :is-installed="item.installed !== false"
               :hide-controls="true"
               :local-steam-first="true"
-              :show-launch-button="true"
+              :show-launch-button="item.installed !== false"
               @launch="() => handleCardLaunch(item)"
               @contextmenu="handleCardContextMenu"
             />
@@ -364,14 +450,88 @@
               :image="item.cover"
               :type="item.type"
               :isInLibrary="true"
-              :isInstalled="true"
+              :isInstalled="item.installed !== false"
               :hideControls="true"
               :showTopRightBadge="true"
               :local-steam-first="true"
-              :show-launch-button="true"
+              :show-launch-button="item.installed !== false"
               @launch="() => handleCardLaunch(item)"
               @contextmenu="handleCardContextMenu"
             />
+
+            <!-- 悬停极克制管理触发钮 (点击或悬停 0.5s 展开卡内磨砂管理层) -->
+            <button
+              v-if="!manageMode && activeCardId !== item.id"
+              type="button"
+              :title="t('library.cardMenuBtn')"
+              class="absolute top-2.5 right-2.5 z-30 w-7 h-7 rounded-full flex items-center justify-center opacity-0 group-hover/libcard:opacity-100 transition-all duration-200 cursor-pointer active:scale-95"
+              :class="cardOverlayUi.triggerBtn"
+              @click.stop="openCardOverlay(item.id)"
+              @mouseenter="onCardMenuBtnEnter(item.id)"
+              @mouseleave="onCardMenuBtnLeave"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                <circle cx="5" cy="12" r="2" />
+                <circle cx="12" cy="12" r="2" />
+                <circle cx="19" cy="12" r="2" />
+              </svg>
+            </button>
+
+            <!-- 卡内磨砂管理层 (零溢出，与原版右键菜单共享数据源) -->
+            <div
+              v-if="!manageMode && activeCardId === item.id"
+              class="absolute inset-0 z-40 flex flex-col p-3 overflow-hidden transition-all duration-200 animate-fade-in border"
+              :class="cardOverlayUi.shell"
+              @click.stop
+            >
+              <!-- 顶部：可点击复制 AppID + 关闭按钮 -->
+              <div class="flex items-center justify-between gap-1.5 pb-1.5 mb-1.5 border-b shrink-0" :class="cardOverlayUi.headerBorder">
+                <button
+                  type="button"
+                  :disabled="!appIdOf(item)"
+                  @click.stop="copyCardAppId(item)"
+                  :title="t('library.copyAppId')"
+                  class="min-w-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-default truncate"
+                  :class="copiedAppIdCard === item.id ? cardOverlayUi.appidCopied : cardOverlayUi.appidIdle"
+                >
+                  <span class="truncate">
+                    {{ copiedAppIdCard === item.id ? `✓ ${t('library.appidCopied')}` : `APPID ${appIdOf(item) || '—'}` }}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  @click.stop="closeCardOverlay"
+                  class="w-6 h-6 rounded-full shrink-0 flex items-center justify-center transition-colors cursor-pointer"
+                  :class="cardOverlayUi.closeBtn"
+                >
+                  <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+
+              <!-- 中部：单列全宽紧凑功能列表（6+ 项自动紧凑排版确保 960px 窄屏全显） -->
+              <div
+                class="flex flex-col flex-1 justify-center overflow-y-auto scrollbar-hide"
+                :class="activeCardActions.length >= 6 ? 'gap-1' : 'gap-1.5'"
+              >
+                <button
+                  v-for="act in activeCardActions"
+                  :key="act.id"
+                  type="button"
+                  @click.stop="handleAction(act.id, item)"
+                  class="w-full flex items-center gap-2 font-semibold leading-tight text-left border transition-all duration-150 cursor-pointer active:scale-[0.98] min-w-0"
+                  :class="[
+                    cardOverlayUi.actionRadius,
+                    activeCardActions.length >= 6 ? 'px-2 py-1 text-[11px]' : 'px-2.5 py-1.5 text-xs',
+                    cardOverlayBtnClass(act)
+                  ]"
+                >
+                  <span class="w-4 text-center shrink-0 text-xs">{{ act.icon }}</span>
+                  <span class="truncate">{{ act.label }}</span>
+                </button>
+              </div>
+            </div>
           </div>
         </template>
       </VirtualList>
@@ -395,7 +555,8 @@
       @close="closeMenu"
     >
       <button 
-        @click="batchRedeploy"
+        v-if="isFavOnlySelection"
+        @click="batchDeploySelectedFavorites"
         class="w-full text-left px-4 py-2.5 rounded-lg flex items-center gap-3 transition-colors cursor-pointer"
         :class="currentTheme === 'paper'
           ? 'text-[13px] font-semibold text-[#353024] hover:bg-[#f6ebd0] hover:text-[#352d1e]'
@@ -403,33 +564,46 @@
           ? 'text-sm font-bold text-[#1e192b] hover:bg-gradient-to-r hover:from-[#ffd1e6]/70 hover:to-[#d4f4ff]/70 hover:text-[#d6336c]' 
           : 'text-sm font-bold text-[#00f3ff] hover:bg-[#00f3ff] hover:text-black'"
       >
-        <span class="w-5 text-center">🚀</span> {{ t('library.ctxRedeploy', { count: selectedIds.size }) }}
+        <span class="w-5 text-center">🚀</span> {{ t('library.batchDeploy') }} ({{ selectedProtocols.length }})
       </button>
-      <div class="h-px my-1" :class="currentTheme === 'paper' ? 'bg-[rgba(90,78,56,0.12)]' : currentTheme === 'anime' ? 'bg-pink-100' : 'bg-white/5'"></div>
-      <button 
-        @click="batchToggleAutoUpdate"
-        class="w-full text-left px-4 py-2.5 rounded-lg flex items-center gap-3 transition-colors cursor-pointer"
-        :class="currentTheme === 'paper'
-          ? 'text-[13px] font-medium text-[#353024] hover:bg-[#f6ebd0] hover:text-[#352d1e]'
-          : currentTheme === 'anime' 
-          ? 'text-sm font-bold text-[#262133] hover:bg-pink-50/80 hover:text-[#ff66b2]' 
-          : 'text-sm font-bold text-gray-400 hover:bg-white/10 hover:text-white'"
-      >
-        <span class="w-5 text-center">{{ allSelectedAutoUpdateOn ? '⏸️' : '▶️' }}</span> {{ allSelectedAutoUpdateOn ? t('library.contextMenu.disableUpdate') : t('library.contextMenu.enableUpdate') }}
-      </button>
-      <div class="h-px my-1" :class="currentTheme === 'paper' ? 'bg-[rgba(90,78,56,0.12)]' : currentTheme === 'anime' ? 'bg-pink-100' : 'bg-white/5'"></div>
-      <button 
-        @click="batchUninstall"
-        class="w-full text-left px-4 py-2.5 rounded-lg flex items-center gap-3 transition-colors cursor-pointer"
-        :class="currentTheme === 'paper'
-          ? 'text-[13px] font-medium text-[#353024] hover:bg-[#f6ebd0] hover:text-[#352d1e]'
-          : currentTheme === 'anime' 
-          ? 'text-sm font-bold text-[#262133] hover:bg-pink-50/80 hover:text-[#ff66b2]' 
-          : 'text-sm font-bold text-gray-400 hover:bg-white/10 hover:text-white'"
-      >
-        <span class="w-5 text-center">🔧</span> {{ t('library.batchUninstall') }}
-      </button>
-      <div class="h-px my-1" :class="currentTheme === 'paper' ? 'bg-[rgba(90,78,56,0.12)]' : currentTheme === 'anime' ? 'bg-pink-100' : 'bg-white/5'"></div>
+      <template v-else>
+        <button 
+          @click="batchRedeploy"
+          class="w-full text-left px-4 py-2.5 rounded-lg flex items-center gap-3 transition-colors cursor-pointer"
+          :class="currentTheme === 'paper'
+            ? 'text-[13px] font-semibold text-[#353024] hover:bg-[#f6ebd0] hover:text-[#352d1e]'
+            : currentTheme === 'anime' 
+            ? 'text-sm font-bold text-[#1e192b] hover:bg-gradient-to-r hover:from-[#ffd1e6]/70 hover:to-[#d4f4ff]/70 hover:text-[#d6336c]' 
+            : 'text-sm font-bold text-[#00f3ff] hover:bg-[#00f3ff] hover:text-black'"
+        >
+          <span class="w-5 text-center">🚀</span> {{ t('library.ctxRedeploy', { count: selectedIds.size }) }}
+        </button>
+        <div class="h-px my-1" :class="currentTheme === 'paper' ? 'bg-[rgba(90,78,56,0.12)]' : currentTheme === 'anime' ? 'bg-pink-100' : currentTheme === 'minimal' ? 'bg-white/[0.08]' : 'bg-white/5'"></div>
+        <button 
+          @click="batchToggleAutoUpdate"
+          class="w-full text-left px-4 py-2.5 rounded-lg flex items-center gap-3 transition-colors cursor-pointer"
+          :class="currentTheme === 'paper'
+            ? 'text-[13px] font-medium text-[#353024] hover:bg-[#f6ebd0] hover:text-[#352d1e]'
+            : currentTheme === 'anime' 
+            ? 'text-sm font-bold text-[#262133] hover:bg-pink-50/80 hover:text-[#ff66b2]' 
+            : 'text-sm font-bold text-gray-400 hover:bg-white/10 hover:text-white'"
+        >
+          <span class="w-5 text-center">{{ allSelectedAutoUpdateOn ? '⏸️' : '▶️' }}</span> {{ allSelectedAutoUpdateOn ? t('library.contextMenu.disableUpdate') : t('library.contextMenu.enableUpdate') }}
+        </button>
+        <div class="h-px my-1" :class="currentTheme === 'paper' ? 'bg-[rgba(90,78,56,0.12)]' : currentTheme === 'anime' ? 'bg-pink-100' : currentTheme === 'minimal' ? 'bg-white/[0.08]' : 'bg-white/5'"></div>
+        <button 
+          @click="batchUninstall"
+          class="w-full text-left px-4 py-2.5 rounded-lg flex items-center gap-3 transition-colors cursor-pointer"
+          :class="currentTheme === 'paper'
+            ? 'text-[13px] font-medium text-[#353024] hover:bg-[#f6ebd0] hover:text-[#352d1e]'
+            : currentTheme === 'anime' 
+            ? 'text-sm font-bold text-[#262133] hover:bg-pink-50/80 hover:text-[#ff66b2]' 
+            : 'text-sm font-bold text-gray-400 hover:bg-white/10 hover:text-white'"
+        >
+          <span class="w-5 text-center">🔧</span> {{ t('library.batchUninstall') }}
+        </button>
+      </template>
+      <div class="h-px my-1" :class="currentTheme === 'paper' ? 'bg-[rgba(90,78,56,0.12)]' : currentTheme === 'anime' ? 'bg-pink-100' : currentTheme === 'minimal' ? 'bg-white/[0.08]' : 'bg-white/5'"></div>
       <button 
         @click="batchRemoveRecords"
         class="w-full text-left px-4 py-2.5 rounded-lg flex items-center gap-3 transition-colors cursor-pointer"
@@ -443,7 +617,7 @@
       </button>
     </ContextMenu>
 
-    <!-- 右键上下文菜单 -->
+    <!-- 右键上下文菜单（与卡内管理层共享数据源，兼容老用户右键习惯） -->
     <ContextMenu 
       v-if="!manageMode"
       :visible="menu.show" 
@@ -453,131 +627,14 @@
       variant="library"
       @close="closeMenu"
     >
-      <template v-if="menu.item?.type === 'titan_protocol' && prefOnlineLaunch">
-        <button 
-          @click="handleAction('onlineLaunch')" 
-          class="w-full text-left px-4 py-2.5 rounded-lg flex items-center gap-3 transition-colors cursor-pointer"
-          :class="currentTheme === 'paper'
-            ? 'text-[13px] font-semibold text-[#353024] hover:bg-[#f6ebd0] hover:text-[#352d1e]'
-            : currentTheme === 'anime' 
-            ? 'text-sm font-bold text-[#1e192b] hover:bg-gradient-to-r hover:from-[#ffd1e6]/70 hover:to-[#d4f4ff]/70 hover:text-[#d6336c]' 
-            : 'text-sm font-bold text-[#00f3ff] hover:bg-[#00f3ff] hover:text-black'"
-        >
-          <span class="w-5 text-center text-base">🎮</span> {{ t('library.contextMenu.onlineLaunch') }}
-        </button>
-        <div class="h-px my-1" :class="currentTheme === 'paper' ? 'bg-[rgba(90,78,56,0.12)]' : currentTheme === 'anime' ? 'bg-pink-100' : 'bg-white/5'"></div>
-      </template>
-
-      <button 
-        @click="handleAction('redownload')" 
-        class="w-full text-left px-4 py-2.5 rounded-lg flex items-center gap-3 transition-colors cursor-pointer"
-        :class="currentTheme === 'paper'
-          ? 'text-[13px] font-semibold text-[#353024] hover:bg-[#f6ebd0] hover:text-[#352d1e]'
-          : currentTheme === 'anime' 
-          ? 'text-sm font-bold text-[#1e192b] hover:bg-gradient-to-r hover:from-[#ffd1e6]/70 hover:to-[#d4f4ff]/70 hover:text-[#d6336c]' 
-          : 'text-sm font-bold text-[#00f3ff] hover:bg-[#00f3ff] hover:text-black'"
-      >
-        <span class="w-5 text-center">⬇️</span> {{ t('library.contextMenu.redownload') }}
-      </button>
-      <div class="h-px my-1" :class="currentTheme === 'paper' ? 'bg-[rgba(90,78,56,0.12)]' : currentTheme === 'anime' ? 'bg-pink-100' : 'bg-white/5'"></div>
-      
-      <template v-if="menu.item?.type === 'titan_protocol'">
-        <button 
-          @click="handleAction('uninstall')" 
-          class="w-full text-left px-4 py-2.5 rounded-lg flex items-center gap-3 transition-colors cursor-pointer"
-          :class="currentTheme === 'paper'
-            ? 'text-[13px] font-medium text-[#353024] hover:bg-[#f6ebd0] hover:text-[#352d1e]'
-            : currentTheme === 'anime' 
-            ? 'text-sm font-bold text-[#262133] hover:bg-pink-50/80 hover:text-[#ff66b2]' 
-            : 'text-sm font-bold text-gray-400 hover:bg-white/10 hover:text-white'"
-        >
-          <span class="w-5 text-center">🔧</span> {{ t('library.contextMenu.uninstall') }}
-        </button>
-        <div class="h-px my-1" :class="currentTheme === 'paper' ? 'bg-[rgba(90,78,56,0.12)]' : currentTheme === 'anime' ? 'bg-pink-100' : 'bg-white/5'"></div>
-      </template>
-      
-      <template v-if="menu.item?.type === 'titan_protocol'">
-        <button 
-          @click="handleAction('toggleAutoUpdate')" 
-          class="w-full text-left px-4 py-2.5 rounded-lg flex items-center gap-3 transition-colors cursor-pointer"
-          :class="currentTheme === 'paper'
-            ? 'text-[13px] font-medium text-[#353024] hover:bg-[#f6ebd0] hover:text-[#352d1e]'
-            : currentTheme === 'anime' 
-            ? 'text-sm font-bold text-[#262133] hover:bg-pink-50/80 hover:text-[#ff66b2]' 
-            : 'text-sm font-bold text-gray-400 hover:bg-white/10 hover:text-white'"
-        >
-          <span class="w-5 text-center">{{ menu.item?.meta?.autoUpdate === true ? '⏸️' : '▶️' }}</span> 
-          {{ menu.item?.meta?.autoUpdate === true ? t('library.contextMenu.disableUpdate') : t('library.contextMenu.enableUpdate') }}
-        </button>
-      </template>
-
-      <template v-if="menu.item?.type === 'titan_protocol' && prefDlcVisible && dlcInstalled">
-        <div class="h-px my-1" :class="currentTheme === 'paper' ? 'bg-[rgba(90,78,56,0.12)]' : currentTheme === 'anime' ? 'bg-pink-100' : 'bg-white/5'"></div>
+      <template v-for="(act, idx) in contextMenuActions" :key="act.id">
+        <div v-if="idx > 0" class="h-px my-1" :class="cardOverlayUi.divider"></div>
         <button
-          @click="handleAction('dlcManage')"
+          @click="handleAction(act.id)"
           class="w-full text-left px-4 py-2.5 rounded-lg flex items-center gap-3 transition-colors cursor-pointer"
-          :class="currentTheme === 'paper'
-            ? 'text-[13px] font-medium text-[#353024] hover:bg-[#f6ebd0] hover:text-[#352d1e]'
-            : currentTheme === 'anime' 
-            ? 'text-sm font-bold text-[#262133] hover:bg-pink-50/80 hover:text-[#ff66b2]' 
-            : 'text-sm font-bold text-gray-400 hover:bg-white/10 hover:text-white'"
+          :class="contextMenuBtnClass(act)"
         >
-          <span class="w-5 text-center">🧩</span> {{ t('library.contextMenu.dlcManage') }}
-        </button>
-      </template>
-      <template v-if="menu.item?.type === 'titan_protocol' && isPatchSupported(menu.item)">
-        <div class="h-px my-1" :class="currentTheme === 'paper' ? 'bg-[rgba(90,78,56,0.12)]' : currentTheme === 'anime' ? 'bg-pink-100' : 'bg-white/5'"></div>
-        <template v-if="!authStore.isVip || (authStore.user?.vipLevel ?? 0) === 0">
-          <button 
-            @click="handleAction('gotoPatchCommunity')" 
-            class="w-full text-left px-4 py-2.5 rounded-lg flex items-center gap-3 transition-colors cursor-pointer"
-            :class="currentTheme === 'paper'
-              ? 'text-[13px] font-medium text-[#353024] hover:bg-[#f6ebd0] hover:text-[#352d1e]'
-              : currentTheme === 'anime' 
-              ? 'text-sm font-bold text-[#262133] hover:bg-pink-50/80 hover:text-[#ff66b2]' 
-              : 'text-sm font-bold text-gray-400 hover:bg-white/10 hover:text-white'"
-          >
-            <span class="w-5 text-center">🌐</span> {{ t('library.contextMenu.gotoPatchCommunity') }}
-          </button>
-        </template>
-        <template v-else>
-          <button 
-            @click="handleAction('autoInstallPatch')" 
-            class="w-full text-left px-4 py-2.5 rounded-lg flex items-center gap-3 transition-colors cursor-pointer"
-            :class="currentTheme === 'paper'
-              ? 'text-[13px] font-semibold text-[#353024] hover:bg-[#f6ebd0] hover:text-[#352d1e]'
-              : currentTheme === 'anime' 
-              ? 'text-sm font-bold text-[#1e192b] hover:bg-gradient-to-r hover:from-[#ffd1e6]/70 hover:to-[#d4f4ff]/70 hover:text-[#d6336c]' 
-              : 'text-sm font-bold text-[#00f3ff] hover:bg-[#00f3ff] hover:text-black'"
-          >
-            <span class="w-5 text-center">⚡</span> {{ t('library.contextMenu.autoInstallPatch') }}
-          </button>
-          <div class="h-px my-1" :class="currentTheme === 'paper' ? 'bg-[rgba(90,78,56,0.12)]' : currentTheme === 'anime' ? 'bg-pink-100' : 'bg-white/5'"></div>
-          <button 
-            @click="handleAction('openPatcher')" 
-            class="w-full text-left px-4 py-2.5 rounded-lg flex items-center gap-3 transition-colors cursor-pointer"
-            :class="currentTheme === 'paper'
-              ? 'text-[13px] font-medium text-[#353024] hover:bg-[#f6ebd0] hover:text-[#352d1e]'
-              : currentTheme === 'anime' 
-              ? 'text-sm font-bold text-[#262133] hover:bg-pink-50/80 hover:text-[#ff66b2]' 
-              : 'text-sm font-bold text-gray-400 hover:bg-white/10 hover:text-white'"
-          >
-            <span class="w-5 text-center">🛠️</span> {{ t('library.contextMenu.openPatcher') }}
-          </button>
-        </template>
-      </template>
-      <!-- fix50g: 非 protocol 类型恢复右键"移除记录"(继承上方原生分割线, 无双杠) -->
-      <template v-if="menu.item?.type !== 'titan_protocol'">
-        <button
-          @click="handleAction('deleteRecord')"
-          class="w-full text-left px-4 py-2.5 rounded-lg flex items-center gap-3 transition-colors cursor-pointer"
-          :class="currentTheme === 'paper'
-            ? 'text-[13px] font-medium text-[#ba5243] hover:bg-[#fbefe9] hover:text-[#993e32]'
-            : currentTheme === 'anime' 
-            ? 'text-sm font-bold text-red-500 hover:bg-red-50 hover:text-red-600' 
-            : 'text-sm font-bold text-red-500 hover:bg-red-900/50 hover:text-white'"
-        >
-          <span class="w-5 text-center">➖</span> {{ t('library.contextMenu.deleteRecord') }}
+          <span class="w-5 text-center">{{ act.icon }}</span> {{ act.label }}
         </button>
       </template>
     </ContextMenu>
@@ -606,7 +663,7 @@
       :tags="[selectedItem?.type || 'GAME']"
       :rating="9.9"
       :description="selectedItem?.desc || (t('library.defaultDesc'))"
-      :isInstalled="true"
+      :isInstalled="selectedItem?.installed ?? true"
       :isInLibrary="true"
       :isDownloading="false"
       :isInstalling="false"
@@ -621,7 +678,7 @@
 
     <!-- 批量部署进度模态框 -->
     <Teleport to="body">
-    <div v-if="batchProgress.visible" class="fixed inset-0 flex items-center justify-center z-[999] animate-fade-in" :class="currentTheme === 'paper' ? 'bg-[#353024]/30 backdrop-blur-md' : currentTheme === 'anime' ? 'bg-slate-900/30 backdrop-blur-md' : currentTheme === 'minimal' ? 'bg-black/80 backdrop-blur-xl' : 'bg-black/70'">
+    <div v-if="batchProgress.visible" class="fixed inset-0 flex items-center justify-center z-[999] animate-fade-in" :class="currentTheme === 'paper' ? 'bg-[#353024]/38' : currentTheme === 'anime' ? 'bg-slate-900/42' : currentTheme === 'minimal' ? 'bg-black/84' : 'bg-black/78'">
       <div 
         class="border p-6 rounded-2xl w-[420px] transition-all duration-300"
         :class="currentTheme === 'paper'
@@ -629,7 +686,7 @@
           : currentTheme === 'anime' 
           ? 'bg-white border-pink-200/90 shadow-[0_12px_40px_rgba(244,114,182,0.2)] text-slate-800' 
           : currentTheme === 'minimal'
-          ? 'bg-[#0b101b]/95 border-white/20 shadow-[0_20px_60px_rgba(0,0,0,0.85)] text-white backdrop-blur-2xl'
+          ? 'bg-[#0b101b]/96 border-white/20 shadow-[0_16px_36px_rgba(0,0,0,0.78)] text-white'
           : 'bg-[#121212] border-white/10 shadow-[0_0_30px_rgba(0,243,255,0.15)] text-white'"
       >
         <div class="flex items-center gap-3 mb-5">
@@ -675,6 +732,7 @@
       </div>
     </div>
     </Teleport>
+    <SponsorModal :visible="showSponsorModal" @close="showSponsorModal = false" />
   </div>
 </template>
 
@@ -685,12 +743,14 @@ import { useLibraryStore, appIdOf, type LibraryItem } from '../stores/librarySto
 import { useAuthStore } from '../stores/authStore'
 import { useSearchStore } from '../stores/searchStore'
 import { useTheme } from '../composables/useTheme'
+import { resolveNonGameBadge, type NonGameBadgeKind } from '../utils/appTypeBadge'
 import ContextMenu from "./common/ContextMenu.vue"
 import GameCard from './GameCard.vue'
 import AnimeGameCard from '../themes/anime/AnimeGameCard.vue'
 import TechGameCard from '../themes/minimal/TechGameCard.vue'
 import PaperGameCard from '../themes/paper/PaperGameCard.vue'
 import PatchNoticeModal from './modals/PatchNoticeModal.vue'
+import SponsorModal from './SponsorModal.vue'
 import GameDetailModal from './GameDetailModal.vue'
 import ShareGameModal from './modals/ShareGameModal.vue'
 import CloudSave from './CloudSave.vue'
@@ -782,6 +842,13 @@ const isPatchSupported = (item: any) => {
   return searchStore.checkRadarStatus(aid) === 'yellow'
 }
 
+const isTrainerSupported = (item: any) => {
+  if (!item) return false
+  const aid = String(appIdOf(item)).trim()
+  if (installedTrainerAppIds.value.has(aid)) return false
+  return searchStore.hasTrainer(aid)
+}
+
 const currentColumns = ref(5)
 const themeAspectRatio = computed(() => 2 / 3)
 const updateColumns = () => {
@@ -814,6 +881,8 @@ const updateColumns = () => {
 watch(currentTheme, updateColumns)
 
 const activeFilter = ref<LibraryType>('titan_protocol')
+const deployFilter = ref<'all' | 'deployed' | 'favorite'>('all')
+const typeFilter = ref<'all' | 'game' | NonGameBadgeKind>('all')
 const searchQuery = ref('')
 
 const searchMode = ref(false)
@@ -821,6 +890,7 @@ const searchInputRef = ref<HTMLInputElement | null>(null)
 
 const enterSearchMode = async () => {
   exitManageMode()
+  closeCardOverlay()
   searchMode.value = true
   await nextTick()
   searchInputRef.value?.focus()
@@ -837,6 +907,7 @@ const handleGlobalKeydown = (e: KeyboardEvent) => {
   if (Swal.isVisible()) return
   if (!props.active) return
   if (e.key === 'Escape') {
+    if (activeCardId.value) { closeCardOverlay(); return }
     if (menu.value.show) { closeMenu(); return }
     if (manageMode.value) { exitManageMode(); return }
     if (searchMode.value) { exitSearchMode(); return }
@@ -847,6 +918,221 @@ const handleGlobalKeydown = (e: KeyboardEvent) => {
   }
 }
 const menu = ref<{ show: boolean; x: number; y: number; item: LibraryItem | null }>({ show: false, x: 0, y: 0, item: null })
+const activeCardId = ref<string | null>(null)
+const copiedAppIdCard = ref<string | null>(null)
+let cardMenuHoverTimer: ReturnType<typeof setTimeout> | null = null
+let appIdCopyTimer: ReturnType<typeof setTimeout> | null = null
+
+const clearCardMenuHoverTimer = () => {
+  if (cardMenuHoverTimer) {
+    clearTimeout(cardMenuHoverTimer)
+    cardMenuHoverTimer = null
+  }
+}
+
+const onCardMenuBtnEnter = (id: string) => {
+  clearCardMenuHoverTimer()
+  cardMenuHoverTimer = setTimeout(() => {
+    cardMenuHoverTimer = null
+    menu.value.show = false
+    activeCardId.value = id
+  }, 500)
+}
+
+const onCardMenuBtnLeave = () => {
+  clearCardMenuHoverTimer()
+}
+
+const openCardOverlay = (id: string) => {
+  clearCardMenuHoverTimer()
+  menu.value.show = false
+  activeCardId.value = id
+}
+
+const closeCardOverlay = () => {
+  clearCardMenuHoverTimer()
+  activeCardId.value = null
+}
+
+const onCardWrapperLeave = (id: string) => {
+  if (activeCardId.value === id) closeCardOverlay()
+  else clearCardMenuHoverTimer()
+}
+
+const copyCardAppId = async (item: LibraryItem) => {
+  const val = appIdOf(item)
+  if (!val) return
+  try {
+    if (navigator?.clipboard?.writeText) {
+      await navigator.clipboard.writeText(val)
+      copiedAppIdCard.value = item.id
+      if (appIdCopyTimer) clearTimeout(appIdCopyTimer)
+      appIdCopyTimer = setTimeout(() => {
+        if (copiedAppIdCard.value === item.id) copiedAppIdCard.value = null
+      }, 1500)
+      tcToast(t('hints.copySuccess'), '', 'success')
+    } else {
+      throw new Error('Clipboard API unavailable')
+    }
+  } catch {
+    tcToast(t('hints.copyFail'), '', 'warning')
+  }
+}
+
+interface CardActionItem {
+  id: string
+  icon: string
+  label: string
+  highlight?: boolean
+  amber?: boolean
+  danger?: boolean
+}
+
+const getCardActions = (item: LibraryItem): CardActionItem[] => {
+  // Saved-only protocol items only expose Download and Remove actions
+  if (item.type === 'titan_protocol' && item.installed === false) {
+    return [
+      { id: 'redownload', icon: '⬇️', label: t('library.contextMenu.downloadFav'), highlight: true },
+      { id: 'deleteRecord', icon: '➖', label: t('library.contextMenu.removeFav'), danger: true }
+    ]
+  }
+  const actions: CardActionItem[] = []
+  const isVip = !!authStore.isVip && (authStore.user?.vipLevel ?? 0) > 0
+  if (item.type === 'titan_protocol') {
+    if (isPatchSupported(item)) {
+      if (isVip) {
+        actions.push({ id: 'autoInstallPatch', icon: '⚡', label: t('library.contextMenu.autoInstallPatch'), highlight: true })
+      } else {
+        actions.push({ id: 'gotoPatchCommunity', icon: '🌐', label: t('library.contextMenu.gotoPatchCommunity'), highlight: true })
+      }
+    }
+    if (isTrainerSupported(item)) {
+      if (isVip) {
+        actions.push({ id: 'autoInstallTrainer', icon: '⚡', label: t('library.contextMenu.autoInstallTrainer'), highlight: true })
+      } else {
+        actions.push({ id: 'openTrainerSponsor', icon: '⚡', label: t('library.contextMenu.getTrainerVip'), highlight: true, amber: true })
+      }
+    }
+    if (prefOnlineLaunch.value) {
+      actions.push({ id: 'onlineLaunch', icon: '🎮', label: t('library.contextMenu.onlineLaunch'), highlight: true })
+    }
+    if (prefDlcVisible.value && dlcInstalled.value) {
+      actions.push({ id: 'dlcManage', icon: '🧩', label: t('library.contextMenu.dlcManage'), highlight: true })
+    }
+  }
+  actions.push({ id: 'redownload', icon: '⬇️', label: t('library.contextMenu.redownload') })
+  if (item.type === 'titan_protocol') {
+    actions.push({
+      id: 'toggleAutoUpdate',
+      icon: item.meta?.autoUpdate === true ? '⏸️' : '▶️',
+      label: item.meta?.autoUpdate === true ? t('library.contextMenu.disableUpdate') : t('library.contextMenu.enableUpdate')
+    })
+    actions.push({ id: 'uninstall', icon: '🔧', label: t('library.contextMenu.uninstall'), danger: true })
+  } else {
+    actions.push({ id: 'deleteRecord', icon: '➖', label: t('library.contextMenu.deleteRecord'), danger: true })
+  }
+  return actions
+}
+
+const activeCardActions = computed<CardActionItem[]>(() => {
+  const item = libraryStore.items.find(i => i.id === activeCardId.value)
+  return item ? getCardActions(item) : []
+})
+
+const contextMenuActions = computed<CardActionItem[]>(() => {
+  return menu.value.item ? getCardActions(menu.value.item) : []
+})
+
+const cardOverlayUi = computed(() => {
+  if (currentTheme.value === 'paper') {
+    return {
+      triggerBtn: 'bg-[#fffdf7]/88 border border-[rgba(90,78,56,0.22)] text-[#353024] hover:bg-[#f2dfb4] hover:border-[#d4b77b] shadow-sm',
+      shell: 'rounded-[14px] bg-[#fffdf7]/96 border-[#d4b77b]/60 text-[#353024] shadow-[0_12px_30px_rgba(62,54,38,0.22)]',
+      headerBorder: 'border-[rgba(90,78,56,0.14)]',
+      divider: 'bg-[rgba(90,78,56,0.12)]',
+      appidIdle: 'bg-[#f6f0e1] text-[#534b3d] hover:bg-[#f2dfb4]',
+      appidCopied: 'bg-[#eef4e8] text-[#3f5b32]',
+      closeBtn: 'text-[#6b6251] hover:bg-[#f6ebd0] hover:text-[#353024]',
+      actionRadius: 'rounded-lg'
+    }
+  }
+  if (currentTheme.value === 'anime') {
+    return {
+      triggerBtn: 'bg-white/88 border border-[#ffc2d9] text-[#7a4e6b] hover:bg-[#fff0f6] hover:text-[#d63b7c] shadow-sm',
+      shell: 'rounded-[24px] bg-white/96 border-[#ffc2d9] text-[#4a2c40] shadow-[0_12px_30px_rgba(255,133,179,0.28)]',
+      headerBorder: 'border-[#ffd6e7]',
+      divider: 'bg-pink-100',
+      appidIdle: 'bg-[#fff0f6] text-[#7a4e6b] hover:bg-[#ffe0ed]',
+      appidCopied: 'bg-emerald-50 text-emerald-700',
+      closeBtn: 'text-[#7a4e6b] hover:bg-[#fff0f6] hover:text-[#d63b7c]',
+      actionRadius: 'rounded-xl'
+    }
+  }
+  if (currentTheme.value === 'minimal') {
+    return {
+      triggerBtn: 'bg-[#080d18]/72 border border-white/25 text-white/90 hover:bg-white/20 hover:border-white/45 shadow-md',
+      shell: 'rounded-[16px] bg-[#070c17]/95 border-white/25 text-white shadow-[0_16px_36px_rgba(0,0,0,0.72)]',
+      headerBorder: 'border-white/12',
+      divider: 'bg-white/[0.08]',
+      appidIdle: 'bg-white/10 text-white/85 hover:bg-white/18',
+      appidCopied: 'bg-emerald-500/20 text-emerald-300',
+      closeBtn: 'text-white/60 hover:bg-white/15 hover:text-white',
+      actionRadius: 'rounded-lg'
+    }
+  }
+  return {
+    triggerBtn: 'bg-black/72 border border-white/25 text-white/90 hover:bg-[#00f3ff]/20 hover:border-[#00f3ff]/60 hover:text-[#00f3ff]',
+    shell: 'rounded-theme bg-[#090b10]/95 border-[#00f3ff]/35 text-white shadow-[0_12px_32px_rgba(0,0,0,0.85)]',
+    headerBorder: 'border-white/12',
+    divider: 'bg-white/5',
+    appidIdle: 'bg-white/10 text-white/85 hover:bg-white/18',
+    appidCopied: 'bg-emerald-500/20 text-emerald-300',
+    closeBtn: 'text-white/60 hover:bg-white/15 hover:text-white',
+    actionRadius: 'rounded-lg'
+  }
+})
+
+const cardOverlayBtnClass = (act: CardActionItem) => {
+  if (act.danger) {
+    if (currentTheme.value === 'paper') return 'bg-[#fbefe9] border-[#e3bcb3] text-[#993e32] hover:bg-[#f5dfd9]'
+    if (currentTheme.value === 'anime') return 'bg-rose-50 border-rose-200 text-rose-600 hover:bg-rose-100'
+    return 'bg-rose-500/15 border-rose-400/35 text-rose-300 hover:bg-rose-500/25 hover:text-rose-100'
+  }
+  if (act.amber) {
+    if (currentTheme.value === 'paper') return 'bg-[#fbf3df] border-[#e4cca0] text-[#7d5619] hover:bg-[#f2dfb4]'
+    if (currentTheme.value === 'anime') return 'bg-amber-50 border-amber-200 text-amber-700 hover:bg-amber-100'
+    return 'bg-amber-500/15 border-amber-400/40 text-amber-200 hover:bg-amber-500/25'
+  }
+  if (act.highlight) {
+    if (currentTheme.value === 'paper') return 'bg-[#eef4e8] border-[#c7d8b8] text-[#3f5b32] hover:bg-[#e1edd6]'
+    if (currentTheme.value === 'anime') return 'bg-[#fff0f6] border-[#ffc2d9] text-[#d63b7c] hover:bg-[#ffe0ed]'
+    if (currentTheme.value === 'minimal') return 'bg-[#bae6fd]/16 border-[#bae6fd]/45 text-[#e0f2fe] hover:bg-[#bae6fd]/26 hover:text-white'
+    return 'bg-[#00f3ff]/14 border-[#00f3ff]/45 text-[#00f3ff] hover:bg-[#00f3ff]/24'
+  }
+  if (currentTheme.value === 'paper') return 'bg-[#f6f0e1] border-[rgba(90,78,56,0.16)] text-[#353024] hover:bg-[#f2dfb4]/75'
+  if (currentTheme.value === 'anime') return 'bg-white border-[#ffd6e7] text-[#5b3e52] hover:bg-[#fff0f6]'
+  return 'bg-white/[0.08] border-white/14 text-white/90 hover:bg-white/[0.16] hover:text-white'
+}
+
+const contextMenuBtnClass = (act: CardActionItem) => {
+  if (act.id === 'deleteRecord') {
+    if (currentTheme.value === 'paper') return 'text-[13px] font-medium text-[#ba5243] hover:bg-[#fbefe9] hover:text-[#993e32]'
+    if (currentTheme.value === 'anime') return 'text-sm font-bold text-red-500 hover:bg-red-50 hover:text-red-600'
+    if (currentTheme.value === 'minimal') return 'text-[13.5px] font-medium text-rose-400 rounded-xl hover:bg-rose-500/[0.16] hover:text-rose-200'
+    return 'text-sm font-bold text-red-500 hover:bg-red-900/50 hover:text-white'
+  }
+  if (act.amber) {
+    if (currentTheme.value === 'paper') return 'text-[13px] font-medium text-[#353024] hover:bg-[#f6ebd0] hover:text-[#352d1e]'
+    if (currentTheme.value === 'anime') return 'text-sm font-bold text-[#262133] hover:bg-pink-50/80 hover:text-[#ff66b2]'
+    if (currentTheme.value === 'minimal') return 'text-[13.5px] font-semibold text-amber-300 rounded-xl hover:bg-amber-400/[0.14] hover:text-amber-200'
+    return 'text-sm font-bold text-amber-300 hover:bg-amber-500/15 hover:text-amber-200'
+  }
+  const strong = act.id === 'onlineLaunch' || act.id === 'redownload' || act.id === 'autoInstallPatch' || act.id === 'autoInstallTrainer'
+  if (currentTheme.value === 'paper') return strong ? 'text-[13px] font-semibold text-[#353024] hover:bg-[#f6ebd0] hover:text-[#352d1e]' : 'text-[13px] font-medium text-[#353024] hover:bg-[#f6ebd0] hover:text-[#352d1e]'
+  if (currentTheme.value === 'anime') return strong ? 'text-sm font-bold text-[#1e192b] hover:bg-gradient-to-r hover:from-[#ffd1e6]/70 hover:to-[#d4f4ff]/70 hover:text-[#d6336c]' : 'text-sm font-bold text-[#262133] hover:bg-pink-50/80 hover:text-[#ff66b2]'
+  if (currentTheme.value === 'minimal') return strong ? 'text-[13.5px] font-semibold text-[#7ee8fa] rounded-xl hover:bg-white/[0.12] hover:text-white' : 'text-[13.5px] font-medium text-[#d8e4f2] rounded-xl hover:bg-white/[0.1] hover:text-white'
+  return strong ? 'text-sm font-bold text-[#00f3ff] hover:bg-[#00f3ff] hover:text-black' : 'text-sm font-bold text-gray-400 hover:bg-white/10 hover:text-white'
+}
 const isDetailVisible = ref(false)
 const isShareModalVisible = ref(false)
 const selectedItem = ref<LibraryItem | null>(null)
@@ -854,6 +1140,8 @@ const selectedItem = ref<LibraryItem | null>(null)
 const prefOnlineLaunch = ref(false)
 const prefDlcVisible = ref(false)
 const dlcInstalled = ref(false)
+const patcherInstalled = ref(false)
+const installedTrainerAppIds = ref<Set<string>>(new Set())
 async function loadExpPrefs() {
   try {
     prefOnlineLaunch.value = !!(await window.electron.invoke('sys:get-config', 'pref_enable_online_launch'))
@@ -872,15 +1160,44 @@ async function refreshDlcStatus() {
     const st = await window.electron.invoke('tools:status', 'dlc_manager') as { installed?: boolean }
     dlcInstalled.value = !!st?.installed
   } catch { /* 读取失败按未安装 */ }
+  try {
+    const pst = await window.electron.invoke('tools:status', 'titan_patcher') as { installed?: boolean }
+    patcherInstalled.value = !!pst?.installed
+  } catch { /* 读取失败按未安装 */ }
+  await refreshInstalledTrainers()
+}
+async function refreshInstalledTrainers() {
+  try {
+    const list = await window.electron.invoke('tools:installed-trainers') as string[]
+    installedTrainerAppIds.value = new Set(Array.isArray(list) ? list.map(x => String(x).trim()).filter(Boolean) : [])
+  } catch { /* 读取失败保持现状 */ }
 }
 loadExpPrefs()
-watch(() => props.active, (v) => { if (v) { loadExpPrefs(); libraryStore.load() } })
+const virtualListRef = ref<InstanceType<typeof VirtualList> | null>(null)
+let savedScrollTop = 0
+watch(() => props.active, (v) => {
+  if (!v) {
+    savedScrollTop = virtualListRef.value?.getScrollTop() || 0
+    return
+  }
+  loadExpPrefs()
+  libraryStore.load()
+  if (savedScrollTop > 0) {
+    nextTick(() => {
+      virtualListRef.value?.setScrollTop(savedScrollTop)
+    })
+  }
+})
 
 // fix50(CTO): 跨组件状态一致 —— ExpFeaturesModal 安装/卸载后经 tools:changed 广播联动,右键菜单不呈现陈旧状态
 let offToolsChanged: (() => void) | null = null
 onMounted(() => {
   offToolsChanged = window.electron.on('tools:changed', (payload: { toolId?: string; installed?: boolean }) => {
     if (payload?.toolId === 'dlc_manager') dlcInstalled.value = !!payload?.installed
+    if (payload?.toolId === 'titan_patcher') {
+      patcherInstalled.value = !!payload?.installed
+      refreshInstalledTrainers()
+    }
   })
 })
 onUnmounted(() => { if (offToolsChanged) { offToolsChanged(); offToolsChanged = null } })
@@ -888,24 +1205,20 @@ onUnmounted(() => { if (offToolsChanged) { offToolsChanged(); offToolsChanged = 
 const cloudSaveVisible = ref(false)
 const showCloudSave = () => { cloudSaveVisible.value = true }
 
-const openingSteamMedia = ref(false)
-const handleOpenSteamMedia = async () => {
-  if (openingSteamMedia.value) return
-  openingSteamMedia.value = true
+const openingPatcher = ref(false)
+const handleOpenPatcherTab = async () => {
+  if (openingPatcher.value) return
+  openingPatcher.value = true
   try {
-    const res = await window.electron?.ost?.openMedia?.()
+    tcToast(t('library.openPatcherLoading'), '', 'info')
+    const res = await window.electron.invoke('titan:open-patcher') as { success?: boolean; error?: string }
     if (!res?.success) {
-      const msg = res?.error === 'STEAM_NOT_FOUND'
-        ? t('library.steamNotFound')
-        : (res?.error || t('library.openSteamMediaFailed'))
-      tcToast(t('library.openSteamMediaFailed'), msg, 'warning')
-    } else if (res.launched) {
-      tcToast(t('library.openSteamMedia'), t('library.openSteamMediaLaunching'), 'info')
+      tcToast(res?.error || t('library.openPatcherFailed'), '', 'error')
     }
   } catch (e: any) {
-    tcToast(t('library.openSteamMediaFailed'), e?.message || '', 'error')
+    tcToast(t('library.openPatcherFailed'), e?.message || '', 'error')
   } finally {
-    openingSteamMedia.value = false
+    openingPatcher.value = false
   }
 }
 
@@ -920,10 +1233,49 @@ const batchProgress = ref({
 
 let isCancelled = false
 
+const deployCounts = computed(() => {
+  const base = libraryStore.items.filter(i => !activeFilter.value || i.type === activeFilter.value)
+  let deployed = 0
+  let favorite = 0
+  for (const item of base) {
+    if (item.installed === false) favorite++
+    else deployed++
+  }
+  return { all: base.length, deployed, favorite }
+})
+
+const deployFilterOptions = computed(() => [
+  { id: 'all' as const, label: t('library.filterAll'), count: deployCounts.value.all },
+  { id: 'deployed' as const, label: t('library.filterDeployed'), count: deployCounts.value.deployed },
+  { id: 'favorite' as const, label: t('library.filterFavorite'), count: deployCounts.value.favorite }
+])
+
+const getProtocolBadgeKind = (item: LibraryItem): 'game' | NonGameBadgeKind => {
+  const badge = resolveNonGameBadge({ type: item.type, appType: item.meta?.app_type, title: item.title })
+  return badge ? badge.kind : 'game'
+}
+
+const itemTypeCounts = computed(() => {
+  const counts = { all: 0, game: 0, dlc: 0, music: 0, software: 0, demo: 0 }
+  for (const item of libraryStore.items) {
+    if (item.type !== 'titan_protocol') continue
+    counts.all++
+    counts[getProtocolBadgeKind(item)]++
+  }
+  return counts
+})
+
+const hasNonGameProtocols = computed(() =>
+  itemTypeCounts.value.dlc + itemTypeCounts.value.music + itemTypeCounts.value.software + itemTypeCounts.value.demo > 0
+)
+
 const filteredList = computed(() => {
   const q = searchQuery.value.toLowerCase()
   const list = libraryStore.items
-    .filter(i => (!activeFilter.value || i.type === activeFilter.value) && (!q || i.title.toLowerCase().includes(q)))
+    .filter(i => (!activeFilter.value || i.type === activeFilter.value)
+      && (deployFilter.value === 'all' || (deployFilter.value === 'deployed' ? i.installed !== false : i.installed === false))
+      && (activeFilter.value !== 'titan_protocol' || typeFilter.value === 'all' || getProtocolBadgeKind(i) === typeFilter.value)
+      && (!q || i.title.toLowerCase().includes(q)))
   switch (sortMode.value) {
     case 'oldest': return [...list].sort((a, b) => a.addTime - b.addTime)
     case 'name': return [...list].sort((a, b) => a.title.localeCompare(b.title))
@@ -937,6 +1289,7 @@ const getTabLabel = (tab: LibraryType) => tabKeys[tab] ? t(tabKeys[tab]) : tab
 const handleCardContextMenu = (data: { id: string; x: number; y: number; title: string; type: string; installed: boolean }) => {
   const foundItem = libraryStore.items.find(i => i.id === data.id)
   if (!foundItem) return
+  closeCardOverlay()
   if (manageMode.value && !selectedIds.value.has(data.id)) {
     const next = new Set(selectedIds.value)
     next.add(data.id)
@@ -961,6 +1314,7 @@ const openGameDetail = (item: LibraryItem) => {
 
 const closeMenu = () => {
   menu.value.show = false
+  closeCardOverlay()
 }
 
 const cancelCurrentDeploy = () => {
@@ -1023,62 +1377,74 @@ const handleOnlineLaunch = async (item: LibraryItem) => {
 
 // 补丁杀软前置告知弹窗控制状态与流程
 const showPatchNoticeModal = ref(false)
+const showSponsorModal = ref(false)
 const targetPatchAppId = ref<number | null>(null)
+const targetPatchKind = ref<'patch' | 'trainer'>('patch')
 
 const onPatchNoticeConfirm = () => {
   showPatchNoticeModal.value = false
   if (targetPatchAppId.value) {
-    startPatchInstallFlow(targetPatchAppId.value)
+    startPatchInstallFlow(targetPatchAppId.value, targetPatchKind.value)
   }
 }
 
 const onPatchNoticeCancel = () => {
   showPatchNoticeModal.value = false
   targetPatchAppId.value = null
+  targetPatchKind.value = 'patch'
 }
 
-const startPatchInstallFlow = async (appId: number) => {
+const startPatchInstallFlow = async (appId: number, kind: 'patch' | 'trainer' = 'patch') => {
   if (!appId) return
+  const isTrainer = kind === 'trainer'
   tcToast(
-    t('library.patchNotice.installingTitle') || '正在检索并部署补丁...', 
-    t('library.patchNotice.installingDesc') || '请稍候，这可能需要一点时间', 
+    isTrainer ? t('library.patchNotice.trainerInstallingTitle') : t('library.patchNotice.installingTitle'),
+    t('library.patchNotice.installingDesc'),
     'info'
   )
   try {
-    const res = await window.electron.invoke('titan:install-patch', { appid: appId }) as { success?: boolean; error?: string }
+    const res = await window.electron.invoke('titan:install-patch', { appid: appId, kind }) as { success?: boolean; error?: string }
     if (res?.success) {
+      await refreshDlcStatus()
       tcToast(
-        t('library.patchNotice.dispatchedTitle') || '⚡ 官方补丁助手已就绪', 
-        t('library.patchNotice.dispatchedDesc') || '请在弹出的补丁助手窗口中点击【立即部署】即可', 
+        isTrainer ? t('library.patchNotice.trainerDispatchedTitle') : t('library.patchNotice.dispatchedTitle'),
+        isTrainer ? t('library.patchNotice.trainerDispatchedDesc') : t('library.patchNotice.dispatchedDesc'),
         'success'
       )
     } else {
-      tcToast(res?.error || t('library.patchNotice.failTitle') || '部署补丁失败', '', 'error')
+      tcToast(res?.error || (isTrainer ? t('library.patchNotice.trainerFailTitle') : t('library.patchNotice.failTitle')), '', 'error')
     }
   } catch (e: any) {
-    tcToast(e?.message || t('library.patchNotice.errorTitle') || '部署补丁异常', '', 'error')
+    tcToast(e?.message || (isTrainer ? t('library.patchNotice.trainerErrorTitle') : t('library.patchNotice.errorTitle')), '', 'error')
   }
 }
 
-const handleAction = async (action: string) => {
-  const target = menu.value.item
+const handleAction = async (action: string, explicitItem?: LibraryItem) => {
+  const target = explicitItem || menu.value.item
   if (!target) return
 
   menu.value.show = false
+  closeCardOverlay()
 
   if (action === 'gotoPatchCommunity') {
-    window.electron.sys.openExternal(import.meta.env.VITE_COMMUNITY_URL || 'https://example.com')
-  } else if (action === 'openPatcher') {
-    tcToast('正在准备官方补丁助手...', '', 'info')
-    const res = await window.electron.invoke('titan:open-patcher') as { success?: boolean; error?: string }
-    if (!res?.success) {
-      tcToast(res?.error || '打开补丁助手失败', '', 'error')
-    }
+    window.electron.sys.openExternal('https://www.modvips.com')
+  } else if (action === 'openTrainerSponsor') {
+    showSponsorModal.value = true
   } else if (action === 'autoInstallPatch') {
     targetPatchAppId.value = Number(appIdOf(target))
+    targetPatchKind.value = 'patch'
     const dismissed = localStorage.getItem('tc_pref_patch_notice_dismissed') === '1'
     if (dismissed) {
-      startPatchInstallFlow(targetPatchAppId.value)
+      startPatchInstallFlow(targetPatchAppId.value, 'patch')
+    } else {
+      showPatchNoticeModal.value = true
+    }
+  } else if (action === 'autoInstallTrainer') {
+    targetPatchAppId.value = Number(appIdOf(target))
+    targetPatchKind.value = 'trainer'
+    const dismissed = localStorage.getItem('tc_pref_patch_notice_dismissed') === '1'
+    if (dismissed) {
+      startPatchInstallFlow(targetPatchAppId.value, 'trainer')
     } else {
       showPatchNoticeModal.value = true
     }
@@ -1280,12 +1646,9 @@ async function handleBatchDeploy(appIds: string[]) {
   tcToast(t('library.batch.doneTitle'), `${t('library.batch.successCount')} ${successCount} / ${t('library.batch.failCount')} ${results.length - successCount}`, successCount === results.length ? 'success' : (successCount > 0 ? 'warning' : 'info'))
 }
 
-const handleRedeployAll = async () => {
-  const protocols = libraryStore.items.filter(i => i.type === 'titan_protocol')
-  if (protocols.length === 0) {
-    titanAlert(t('library.redeploy.noProtocolTitle'), t('library.redeploy.noProtocolDesc'), 'info')
-    return
-  }
+const deployProtocolBatch = async (targets: LibraryItem[], isFavDeploy = false) => {
+  if (targets.length === 0 || batchProgress.value.visible) return
+  closeMenu()
 
   const detectRes = await window.electron.invoke('steam:detect')
   if (!detectRes?.path) {
@@ -1293,15 +1656,14 @@ const handleRedeployAll = async () => {
     return
   }
 
-  const totalNeed = protocols.length
+  const totalNeed = targets.length
   const totalLeft = getQuotaLeft()
-
   const isPaper = currentTheme.value === 'paper'
   const confirm = await Swal.fire({
-    title: t('library.redeploy.confirmTitle'),
+    title: t(isFavDeploy ? 'library.batch.favConfirmTitle' : 'library.redeploy.confirmTitle'),
     html: `
       <div style="color:${isPaper ? '#6b6251' : '#888'}; font-size:14px; line-height:1.6; margin-bottom:12px;">
-        ${t('library.redeploy.confirmDescPrefix')} <span style="color:${isPaper ? '#56693b' : '#fff'}; font-weight:700;">${protocols.length}</span> ${t('library.redeploy.confirmDescSuffix')}
+        ${t(isFavDeploy ? 'library.batch.favConfirmPrefix' : 'library.redeploy.confirmDescPrefix')} <span style="color:${isPaper ? '#56693b' : '#fff'}; font-weight:700;">${totalNeed}</span> ${t(isFavDeploy ? 'library.batch.favConfirmSuffix' : 'library.redeploy.confirmDescSuffix')}
       </div>
       <div style="background:${isPaper ? '#f6f0e1' : '#0a0a0a'}; border:1px solid ${isPaper ? 'rgba(90,78,56,0.14)' : '#333'}; border-radius:10px; padding:12px; text-align:left;">
         <div style="color:${isPaper ? '#353024' : '#fff'}; font-size:14px; font-weight:700;">
@@ -1311,44 +1673,61 @@ const handleRedeployAll = async () => {
         <div style="color:${isPaper ? '#9b917e' : '#666'}; font-size:12px; margin-top:6px;">${t('library.redeploy.quotaHint')}</div>
       </div>
     `,
-    icon: 'warning',
+    icon: isFavDeploy ? 'question' : 'warning',
     showCancelButton: true,
-    confirmButtonText: t('library.redeploy.confirmBtn'),
+    confirmButtonText: t(isFavDeploy ? 'library.batch.startBtn' : 'library.redeploy.confirmBtn'),
     cancelButtonText: t('common.cancel'),
     background: isPaper ? '#fffdf7' : '#121212',
     color: isPaper ? '#353024' : '#fff',
-    confirmButtonColor: isPaper ? '#ba5243' : '#ef4444'
+    confirmButtonColor: isFavDeploy
+      ? (isPaper ? '#667b48' : (currentTheme.value === 'anime' ? '#ea8fb4' : '#0891b2'))
+      : (isPaper ? '#ba5243' : '#ef4444')
   })
   if (!confirm.isConfirmed) return
 
   isCancelled = false
   batchProgress.value = {
     visible: true,
-    title: t('library.redeploy.deploying'),
+    title: t(isFavDeploy ? 'library.batch.favDeploying' : 'library.redeploy.deploying'),
     percent: 0,
     current: 0,
-    total: protocols.length,
+    total: targets.length,
     logs: []
   }
 
-  const results = await libraryStore.redeployAll(protocols, {
+  const results = await libraryStore.redeployAll(targets, {
     onProgress: (resList) => {
       batchProgress.value.current = resList.length
-      batchProgress.value.percent = Math.round((resList.length / protocols.length) * 100)
+      batchProgress.value.percent = Math.round((resList.length / targets.length) * 100)
       batchProgress.value.logs = resList
     },
     isCancelled: () => isCancelled
   })
 
   batchProgress.value.visible = false
+  if (isFavDeploy) selectedIds.value = new Set()
+  if (isCancelled) { isCancelled = false; return }
 
-  if (isCancelled) {
-    isCancelled = false
+  const ok = results.filter(r => r.success).length
+  const failed = results.filter(r => !r.success)
+  const hasQuotaFail = failed.some(r => r.reason === t('library.batch.reasonQuotaExhausted'))
+  const title = t(isFavDeploy ? 'library.batch.favDoneTitle' : 'library.redeploy.doneTitle')
+  if (failed.length === 0) {
+    tcToast(title, t('library.batch.allOkDesc', { ok }), 'success')
+  } else if (hasQuotaFail) {
+    tcToast(title, t(isFavDeploy ? 'library.batch.favHintQuota' : 'library.redeploy.hintQuota', { ok, fail: failed.length }), 'warning')
+  } else {
+    tcToast(title, t(isFavDeploy ? 'library.batch.favHintRetry' : 'library.redeploy.hintRetry', { ok, fail: failed.length }), ok > 0 ? 'warning' : 'error')
+  }
+}
+
+const handleRedeployAll = async () => {
+  const protocols = libraryStore.items.filter(i => i.type === 'titan_protocol')
+  if (protocols.length === 0) {
+    titanAlert(t('library.redeploy.noProtocolTitle'), t('library.redeploy.noProtocolDesc'), 'info')
     return
   }
-
-  const successCount = results.filter(r => r.success).length
-  tcToast(t('library.redeploy.doneTitle'), `${t('library.batch.successCount')} ${successCount} / ${t('library.batch.failCount')} ${results.length - successCount}`, successCount === results.length ? 'success' : (successCount > 0 ? 'warning' : 'info'))
+  await deployProtocolBatch(protocols, false)
 }
 
 // ================= 批量管理（仅 titan_protocol tab） =================
@@ -1358,10 +1737,12 @@ const sortMode = ref<'newest' | 'oldest' | 'name'>('newest')
 
 // 切 tab / 改搜索词 = 跨页面，清空选中集
 watch(activeFilter, () => { if (activeFilter.value !== 'titan_protocol') exitManageMode() })
-watch([activeFilter, searchQuery], () => { selectedIds.value = new Set() })
+watch([activeFilter, deployFilter, typeFilter, searchQuery], () => { selectedIds.value = new Set() })
+watch(hasNonGameProtocols, (has) => { if (!has && typeFilter.value !== 'all') typeFilter.value = 'all' })
+watch(() => deployCounts.value.favorite, (n) => { if (n === 0 && deployFilter.value === 'favorite') deployFilter.value = 'all' })
 watch(sortMode, (v) => { window.electron.invoke('sys:set-config', 'library_sort_mode', v).catch(() => {}) })
 
-const enterManageMode = () => { exitSearchMode(); manageMode.value = true }
+const enterManageMode = () => { exitSearchMode(); closeCardOverlay(); manageMode.value = true }
 const exitManageMode = () => { manageMode.value = false; selectedIds.value = new Set() }
 
 const toggleSelectCard = (id: string) => {
@@ -1379,7 +1760,13 @@ const toggleSelectAllCards = () => {
   selectedIds.value = next
 }
 
-const getSelectedProtocols = () => libraryStore.items.filter(i => selectedIds.value.has(i.id) && i.type === 'titan_protocol')
+const selectedProtocols = computed(() =>
+  libraryStore.items.filter(i => selectedIds.value.has(i.id) && i.type === 'titan_protocol')
+)
+const isFavOnlySelection = computed(() =>
+  selectedProtocols.value.length > 0 && selectedProtocols.value.every(i => i.installed === false)
+)
+const getSelectedProtocols = () => selectedProtocols.value
 
 const dropSucceededFromSelection = (ids: string[]) => {
   const next = new Set(selectedIds.value)
@@ -1387,65 +1774,8 @@ const dropSucceededFromSelection = (ids: string[]) => {
   selectedIds.value = next
 }
 
-const batchRedeploy = async () => {
-  const targets = getSelectedProtocols()
-  if (targets.length === 0 || batchProgress.value.visible) return
-  closeMenu()
-  const detectRes = await window.electron.invoke('steam:detect')
-  if (!detectRes?.path) {
-    titanAlert(t('library.batch.blockedTitle'), t('library.steamNotFound'), 'error')
-    return
-  }
-  const totalNeed = targets.length
-  const totalLeft = getQuotaLeft()
-  const isPaper = currentTheme.value === 'paper'
-  const confirm = await Swal.fire({
-    title: t('library.redeploy.confirmTitle'),
-    html: `
-      <div style="color:${isPaper ? '#6b6251' : '#888'}; font-size:14px; line-height:1.6; margin-bottom:12px;">
-        ${t('library.redeploy.confirmDescPrefix')} <span style="color:${isPaper ? '#56693b' : '#fff'}; font-weight:700;">${totalNeed}</span> ${t('library.redeploy.confirmDescSuffix')}
-      </div>
-      <div style="background:${isPaper ? '#f6f0e1' : '#0a0a0a'}; border:1px solid ${isPaper ? 'rgba(90,78,56,0.14)' : '#333'}; border-radius:10px; padding:12px; text-align:left;">
-        <div style="color:${isPaper ? '#353024' : '#fff'}; font-size:14px; font-weight:700;">
-          ${t('library.batch.quotaDeduct')} <span style="color:${isPaper ? '#56693b' : '#00f3ff'};">${totalNeed}</span> ${t('library.redeploy.quotaUnit')}
-          <span style="color:${isPaper ? '#6b6251' : '#666'}; font-size:12px; font-weight:400;"> ${t('library.batch.quotaLeft')} <span style="color:${totalLeft >= totalNeed ? (isPaper ? '#5c7d4c' : '#00f3ff') : (isPaper ? '#ba5243' : '#ff4444')};">${totalLeft}</span> ${t('library.batch.quotaPoint')}</span>
-        </div>
-        <div style="color:${isPaper ? '#9b917e' : '#666'}; font-size:12px; margin-top:6px;">${t('library.redeploy.quotaHint')}</div>
-      </div>
-    `,
-    icon: 'warning',
-    showCancelButton: true,
-    confirmButtonText: t('library.redeploy.confirmBtn'),
-    cancelButtonText: t('common.cancel'),
-    background: isPaper ? '#fffdf7' : '#121212',
-    color: isPaper ? '#353024' : '#fff',
-    confirmButtonColor: isPaper ? '#ba5243' : '#ef4444'
-  })
-  if (!confirm.isConfirmed) return
-
-  isCancelled = false
-  batchProgress.value = {
-    visible: true,
-    title: t('library.redeploy.deploying'),
-    percent: 0,
-    current: 0,
-    total: targets.length,
-    logs: []
-  }
-  const results = await libraryStore.redeployAll(targets, {
-    onProgress: (resList) => {
-      batchProgress.value.current = resList.length
-      batchProgress.value.percent = Math.round((resList.length / targets.length) * 100)
-      batchProgress.value.logs = resList
-    },
-    isCancelled: () => isCancelled
-  })
-  batchProgress.value.visible = false
-  if (isCancelled) { isCancelled = false; return }
-
-  const successCount = results.filter(r => r.success).length
-  tcToast(t('library.redeploy.doneTitle'), `${t('library.batch.successCount')} ${successCount} / ${t('library.batch.failCount')} ${results.length - successCount}`, successCount === results.length ? 'success' : (successCount > 0 ? 'warning' : 'info'))
-}
+const batchRedeploy = () => deployProtocolBatch(selectedProtocols.value, false)
+const batchDeploySelectedFavorites = () => deployProtocolBatch(selectedProtocols.value, true)
 
 // 切换语义对齐单卡右键：选中集全部已开启 -> 批量关；否则 -> 批量开（向统一状态收敛）
 const allSelectedAutoUpdateOn = computed(() => {
@@ -1574,6 +1904,8 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  clearCardMenuHoverTimer()
+  if (appIdCopyTimer) clearTimeout(appIdCopyTimer)
   window.removeEventListener('resize', updateColumns)
   window.removeEventListener('click', closeMenu)
   window.removeEventListener('keydown', handleGlobalKeydown)

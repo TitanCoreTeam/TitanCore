@@ -4,7 +4,7 @@
       <div 
         v-if="visible" 
         class="fixed inset-0 z-[999] flex items-center justify-center transition-all" 
-        :class="currentTheme === 'paper' ? 'bg-[#353024]/30 backdrop-blur-sm' : currentTheme === 'anime' ? 'bg-slate-900/40 backdrop-blur-sm' : (currentTheme === 'minimal' ? 'bg-[#06080e]/80 backdrop-blur-sm' : 'bg-black/80')" 
+        :class="currentTheme === 'paper' ? 'bg-[#353024]/38' : currentTheme === 'anime' ? 'bg-slate-900/48' : (currentTheme === 'minimal' ? 'bg-[#06080e]/84' : 'bg-black/84')" 
         @click.self="close"
       >
         <div 
@@ -14,7 +14,7 @@
             : currentTheme === 'anime'
             ? 'bg-white/95 border-2 border-[#ffc2d9] rounded-3xl shadow-[0_20px_60px_rgba(255,140,185,0.22)] text-[#4a3240]'
             : (currentTheme === 'minimal'
-              ? 'bg-[#0e1526]/78 border-white/20 rounded-3xl shadow-[0_28px_70px_rgba(0,0,0,0.68),inset_0_1.5px_1px_rgba(255,255,255,0.38)] text-[#f4f8ff] backdrop-blur-3xl'
+              ? 'bg-[#0e1526]/95 border-white/20 rounded-3xl shadow-[0_16px_36px_rgba(0,0,0,0.68),inset_0_1.5px_1px_rgba(255,255,255,0.38)] text-[#f4f8ff]'
               : 'bg-[#0d0e12] border-white/10 shadow-[0_0_40px_rgba(0,243,255,0.08)]')"
           :style="{ width: modalWidth + 'px', fontFamily: `'MiSans', 'HarmonyOS Sans SC', 'Microsoft YaHei', sans-serif` }"
         >
@@ -185,6 +185,11 @@
                     class="cs-fluid-tag px-2 py-0.5 rounded border"
                     :class="currentTheme === 'paper' ? 'bg-[#ece4d2] text-[#6b6251] border-[#5a4e38]/15' : currentTheme === 'anime' ? 'bg-slate-100 text-slate-600 border-slate-200' : 'bg-zinc-800 text-zinc-400 border-white/5'"
                   >{{ t('cloud.notUploaded') }}</span>
+                  <span
+                    v-if="item.hasLocal && item.saveSource && item.saveSource !== 'cr'"
+                    class="cs-fluid-tag px-2 py-0.5 rounded font-bold border"
+                    :class="currentTheme === 'paper' ? 'bg-[#fbf3df] text-[#7d5619] border-[#e4cca0]' : currentTheme === 'anime' ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-amber-500/10 text-amber-300 border-amber-500/25'"
+                  >{{ t('cloud.patchSourceTag', { source: item.saveSourceLabel || item.saveSource.toUpperCase() }) }}</span>
                   <span 
                     v-if="!item.hasLocal" 
                     class="cs-fluid-tag px-2 py-0.5 rounded border font-bold"
@@ -281,6 +286,9 @@ interface CloudSaveItem {
   hasLocal: boolean
   hasCloud: boolean
   cloudDate: string
+  saveSource?: string
+  saveSourceLabel?: string
+  sourceSubpath?: string
   crSyncState?: 'synced' | 'error' | 'pending'
   crSyncTime?: string
   crSyncVersion?: number
@@ -475,11 +483,9 @@ async function refresh(preferredAccount?: string) {
     }
 
     let localItems: CloudSaveItem[] = []
-    if (selectedAccount.value) {
-      const localRes = await window.electron.invoke('cloudsave:scan-saves', selectedAccount.value)
-      if (seq !== refreshSeq) return
-      localItems = localRes.items || []
-    }
+    const localRes = await window.electron.invoke('cloudsave:scan-saves', selectedAccount.value || '')
+    if (seq !== refreshSeq) return
+    localItems = localRes.items || []
 
     if (localItems.length > 0) {
       items.value = localItems.map((it) => ({ ...it, hasCloud: false, cloudDate: '' }))
@@ -563,7 +569,7 @@ async function handleUpload(item: CloudSaveItem) {
   busyAppId.value = item.appId
   busyAction.value = 'upload'
   try {
-    const result = await window.electron.invoke('cloudsave:upload', selectedAccount.value, item.appId, item.gameName)
+    const result = await window.electron.invoke('cloudsave:upload', selectedAccount.value, item.appId, item.gameName, item.saveSource)
     if (result.success) {
       Swal.fire({ title: t('cloud.uploadSuccess'), text: t(result.msg), icon: 'success', background: isPaper ? '#fffdf7' : '#121212', color: isPaper ? '#353024' : '#fff', confirmButtonColor: isPaper ? '#667b48' : '#00f3ff' })
       await refresh()
@@ -603,13 +609,22 @@ async function handleDownload(item: CloudSaveItem) {
     return
   }
   if (!item.hasCloud) return
+  const isPatch = Boolean(item.saveSource && item.saveSource !== 'cr')
   const targetAccountLabel = selectedAccount.value ? getAccountLabel(selectedAccount.value) : t('cloud.autoAssignAccount')
+  const sourceLabel = item.saveSourceLabel || (item.saveSource ? item.saveSource.toUpperCase() : '')
   const confirm = await Swal.fire({
     title: t('cloud.restoreConfirmTitle'),
-    html: formatCloudSwalHtml(t('cloud.restoreConfirmHtml', {
-      game: escapeHtml(item.gameName || item.appId),
-      account: escapeHtml(targetAccountLabel)
-    })),
+    html: formatCloudSwalHtml(
+      isPatch
+        ? t('cloud.restorePatchConfirmHtml', {
+            game: escapeHtml(item.gameName || item.appId),
+            source: escapeHtml(sourceLabel)
+          })
+        : t('cloud.restoreConfirmHtml', {
+            game: escapeHtml(item.gameName || item.appId),
+            account: escapeHtml(targetAccountLabel)
+          })
+    ),
     icon: 'warning',
     showCancelButton: true,
     confirmButtonText: t('cloud.confirmRestore'),
@@ -624,7 +639,7 @@ async function handleDownload(item: CloudSaveItem) {
   busyAppId.value = item.appId
   busyAction.value = 'download'
   try {
-    const result = await window.electron.invoke('cloudsave:download', selectedAccount.value, item.appId)
+    const result = await window.electron.invoke('cloudsave:download', selectedAccount.value, item.appId, item.saveSource)
     if (result.success) {
       Swal.fire({ title: t('cloud.restoreDone'), text: result.msg ? t(result.msg) : t('cloud.restoreDoneDefault'), icon: 'success', background: isPaper ? '#fffdf7' : '#121212', color: isPaper ? '#353024' : '#fff', confirmButtonColor: isPaper ? '#667b48' : '#00f3ff' })
       await refresh(result.restoredAccountId)
@@ -645,7 +660,7 @@ async function handleManualPack(item: CloudSaveItem) {
   busyAppId.value = item.appId
   busyAction.value = 'pack'
   try {
-    const result = await window.electron.invoke('cloudsave:manual-pack', selectedAccount.value, item.appId)
+    const result = await window.electron.invoke('cloudsave:manual-pack', selectedAccount.value, item.appId, item.saveSource)
     if (result.success) {
       Swal.fire({ title: t('cloud.packDone'), text: t('cloud.packDonePath', { path: result.path }), icon: 'success', background: isPaper ? '#fffdf7' : '#121212', color: isPaper ? '#353024' : '#fff', confirmButtonColor: isPaper ? '#667b48' : '#00f3ff' })
     } else if (result.msg !== 'ERR_CANCELLED') {
@@ -661,14 +676,23 @@ async function handleManualPack(item: CloudSaveItem) {
 
 async function handleManualRestore(item: CloudSaveItem) {
   if (busyAppId.value) return
+  const isPatch = Boolean(item.saveSource && item.saveSource !== 'cr')
+  const sourceLabel = item.saveSourceLabel || (item.saveSource ? item.saveSource.toUpperCase() : '')
   const targetAccountLabel = selectedAccount.value ? getAccountLabel(selectedAccount.value) : t('cloud.autoAssignAccount')
   const isPaper = currentTheme.value === 'paper'
   const confirm = await Swal.fire({
     title: t('cloud.importTitle'),
-    html: formatCloudSwalHtml(t('cloud.importHtml', {
-      game: escapeHtml(item.gameName || item.appId),
-      account: escapeHtml(targetAccountLabel)
-    })),
+    html: formatCloudSwalHtml(
+      isPatch
+        ? t('cloud.importPatchHtml', {
+            game: escapeHtml(item.gameName || item.appId),
+            source: escapeHtml(sourceLabel)
+          })
+        : t('cloud.importHtml', {
+            game: escapeHtml(item.gameName || item.appId),
+            account: escapeHtml(targetAccountLabel)
+          })
+    ),
     icon: 'warning',
     showCancelButton: true,
     confirmButtonText: t('cloud.chooseFileRestore'),
@@ -683,7 +707,7 @@ async function handleManualRestore(item: CloudSaveItem) {
   busyAppId.value = item.appId
   busyAction.value = 'restore'
   try {
-    const result = await window.electron.invoke('cloudsave:manual-restore', selectedAccount.value, item.appId)
+    const result = await window.electron.invoke('cloudsave:manual-restore', selectedAccount.value, item.appId, item.saveSource)
     if (result.success) {
       Swal.fire({ title: t('cloud.importSuccess'), text: t(result.msg), icon: 'success', background: isPaper ? '#fffdf7' : '#121212', color: isPaper ? '#353024' : '#fff', confirmButtonColor: isPaper ? '#667b48' : '#00f3ff' })
       await refresh(result.restoredAccountId)
@@ -709,7 +733,7 @@ function getDeleteThemeVars(anime: boolean, paper = false): string {
     : '--tc-del-strong:#fff;--tc-del-muted:#aaa;--tc-del-accent:#00f3ff;'
 }
 
-function buildDeleteChoiceHtml(gameLabel: string, accountLabel: string, anime: boolean, paper = false): string {
+function buildDeleteChoiceHtml(gameLabel: string, accountLabel: string, anime: boolean, paper = false, isPatch = false): string {
   const borderColor = paper ? '#d8ceb8' : anime ? '#e2d4f0' : 'rgba(255,255,255,0.1)'
   const cardBg = paper ? '#f6f0e1' : anime ? '#f8f5ff' : 'rgba(255,255,255,0.03)'
   const headerColor = paper ? '#6b6251' : anime ? '#4a425a' : '#aaa'
@@ -721,13 +745,17 @@ function buildDeleteChoiceHtml(gameLabel: string, accountLabel: string, anime: b
   const radioStyle = `margin-top:3px;accent-color:${paper ? '#667b48' : anime ? '#ff66b2' : '#ef4444'};cursor:pointer;`
   const titleStyle = `font-size:13px;font-weight:700;color:${titleColor};line-height:1.4;`
   const descStyle = `font-size:11px;color:${descColor};margin-top:2px;line-height:1.4;`
+  const localDesc = isPatch ? t('cloud.deleteChoiceLocalPatchDesc') : t('cloud.deleteChoiceLocalDesc')
+  const headerHtml = isPatch
+    ? t('cloud.deleteChoicePatchHeader', { game: escapeHtml(gameLabel), source: escapeHtml(accountLabel) })
+    : t('cloud.deleteChoiceHeader', { game: escapeHtml(gameLabel), account: escapeHtml(accountLabel) })
 
   return [
     `<div style="${getDeleteThemeVars(anime, paper)}">`,
-    `<div style="color:${headerColor};font-size:13px;line-height:1.5;text-align:left;margin-bottom:12px;">${t('cloud.deleteChoiceHeader', { game: escapeHtml(gameLabel), account: escapeHtml(accountLabel) })}</div>`,
+    `<div style="color:${headerColor};font-size:13px;line-height:1.5;text-align:left;margin-bottom:12px;">${headerHtml}</div>`,
     '<div style="display:flex;flex-direction:column;gap:8px;">',
     `<label style="${rowStyle}"><input type="radio" name="tc-cloud-del-scope" value="cloud" checked style="${radioStyle}" /><div><div style="${titleStyle}">${escapeHtml(t('cloud.deleteChoiceCloud'))}</div><div style="${descStyle}">${escapeHtml(t('cloud.deleteChoiceCloudDesc'))}</div></div></label>`,
-    `<label style="${rowStyle}"><input type="radio" name="tc-cloud-del-scope" value="local" style="${radioStyle}" /><div><div style="${titleStyle}">${escapeHtml(t('cloud.deleteChoiceLocal'))}</div><div style="${descStyle}">${escapeHtml(t('cloud.deleteChoiceLocalDesc'))}</div></div></label>`,
+    `<label style="${rowStyle}"><input type="radio" name="tc-cloud-del-scope" value="local" style="${radioStyle}" /><div><div style="${titleStyle}">${escapeHtml(t('cloud.deleteChoiceLocal'))}</div><div style="${descStyle}">${escapeHtml(localDesc)}</div></div></label>`,
     `<label style="${rowStyle}"><input type="radio" name="tc-cloud-del-scope" value="both" style="${radioStyle}" /><div><div style="${titleStyle};color:${dangerColor};">${escapeHtml(t('cloud.deleteChoiceBoth'))}</div><div style="${descStyle}">${escapeHtml(t('cloud.deleteChoiceBothDesc'))}</div></div></label>`,
     '</div>',
     '</div>'
@@ -736,7 +764,9 @@ function buildDeleteChoiceHtml(gameLabel: string, accountLabel: string, anime: b
 
 async function handleDelete(item: CloudSaveItem) {
   if (busyAppId.value) return
-  const canDeleteLocal = item.hasLocal && !!selectedAccount.value
+  const isPatch = Boolean(item.saveSource && item.saveSource !== 'cr')
+  const sourceLabel = item.saveSourceLabel || (item.saveSource ? item.saveSource.toUpperCase() : '')
+  const canDeleteLocal = item.hasLocal && (!!selectedAccount.value || isPatch)
   const canDeleteCloud = isVip.value && item.hasCloud
   const isPaperTheme = currentTheme.value === 'paper'
 
@@ -763,7 +793,7 @@ async function handleDelete(item: CloudSaveItem) {
   if (canDeleteLocal && canDeleteCloud) {
     const confirm = await Swal.fire({
       title: t('cloud.deleteConfirmTitle'),
-      html: buildDeleteChoiceHtml(gameLabel, accountLabel, isAnimeTheme, isPaperTheme),
+      html: buildDeleteChoiceHtml(gameLabel, isPatch ? sourceLabel : accountLabel, isAnimeTheme, isPaperTheme, isPatch),
       icon: 'warning',
       showCancelButton: true,
       confirmButtonText: t('cloud.confirmDelete'),
@@ -782,7 +812,9 @@ async function handleDelete(item: CloudSaveItem) {
     scope = confirm.value === 'local' || confirm.value === 'both' ? confirm.value : 'cloud'
   } else {
     const innerHtml = scope === 'local'
-      ? t('cloud.deleteLocalConfirmHtml', { game: escapeHtml(gameLabel), account: escapeHtml(accountLabel) })
+      ? (isPatch
+          ? t('cloud.deletePatchLocalConfirmHtml', { game: escapeHtml(gameLabel), source: escapeHtml(sourceLabel) })
+          : t('cloud.deleteLocalConfirmHtml', { game: escapeHtml(gameLabel), account: escapeHtml(accountLabel) }))
       : t('cloud.deleteConfirmHtml', { game: escapeHtml(gameLabel) })
     const confirmHtml = `<div style="${getDeleteThemeVars(isAnimeTheme, isPaperTheme)}">${innerHtml}</div>`
     const confirm = await Swal.fire({
@@ -805,7 +837,9 @@ async function handleDelete(item: CloudSaveItem) {
   try {
     const result = await window.electron.invoke('cloudsave:delete', item.appId, {
       scope,
-      accountId: selectedAccount.value
+      accountId: selectedAccount.value,
+      saveSource: item.saveSource,
+      sourceSubpath: item.sourceSubpath
     })
     if (result.success) {
       const doneKey = scope === 'both'

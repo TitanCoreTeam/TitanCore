@@ -3,7 +3,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 const ALLOWED_INVOKE_PREFIXES = ['auth:', 'sys:', 'steam:', 'engine:', 'titan:', 'download:', 'app:', 'tcgame:', 'cloudsave:', 'minigame:', 'ost:', 'tools:', 'badab:']
 const ALLOWED_INVOKE_CHANNELS = ['get-desktop-audio-source', 'win-toggle-fullscreen', 'win-is-fullscreen', 'badab:claim-victory']
 const ALLOWED_SEND_CHANNELS = ['win-min', 'win-max', 'win-close', 'win-exit-fullscreen']
-const ALLOWED_ON_PREFIXES = ['auth:', 'sys:', 'titan:', 'lifecycle:', 'download:', 'app:', 'tcgame:', 'cloudsave:', 'minigame:', 'tools:']
+const ALLOWED_ON_PREFIXES = ['auth:', 'sys:', 'titan:', 'lifecycle:', 'download:', 'app:', 'tcgame:', 'cloudsave:', 'minigame:', 'tools:', 'radar:']
 
 const isAllowedInvoke = (channel: string) => 
   ALLOWED_INVOKE_PREFIXES.some(p => channel.startsWith(p)) || 
@@ -82,11 +82,11 @@ contextBridge.exposeInMainWorld('electron', {
   cloudsave: {
     scanAccounts: () => ipcRenderer.invoke('cloudsave:scan-accounts'),
     scanSaves: (accountId: string) => ipcRenderer.invoke('cloudsave:scan-saves', accountId),
-    upload: (accountId: string, appId: string, gameName: string) => ipcRenderer.invoke('cloudsave:upload', accountId, appId, gameName),
-    download: (accountId: string, appId: string) => ipcRenderer.invoke('cloudsave:download', accountId, appId),
-    manualPack: (accountId: string, appId: string) => ipcRenderer.invoke('cloudsave:manual-pack', accountId, appId),
-    manualRestore: (accountId: string, appId: string) => ipcRenderer.invoke('cloudsave:manual-restore', accountId, appId),
-    deleteSave: (appId: string, options?: { scope?: 'cloud' | 'local' | 'both'; accountId?: string }) => ipcRenderer.invoke('cloudsave:delete', appId, options),
+    upload: (accountId: string, appId: string, gameName: string, saveSource?: string) => ipcRenderer.invoke('cloudsave:upload', accountId, appId, gameName, saveSource),
+    download: (accountId: string, appId: string, saveSource?: string) => ipcRenderer.invoke('cloudsave:download', accountId, appId, saveSource),
+    manualPack: (accountId: string, appId: string, saveSource?: string) => ipcRenderer.invoke('cloudsave:manual-pack', accountId, appId, saveSource),
+    manualRestore: (accountId: string, appId: string, saveSource?: string) => ipcRenderer.invoke('cloudsave:manual-restore', accountId, appId, saveSource),
+    deleteSave: (appId: string, options?: { scope?: 'cloud' | 'local' | 'both'; accountId?: string; saveSource?: string; sourceSubpath?: string }) => ipcRenderer.invoke('cloudsave:delete', appId, options),
     listCloudSaves: () => ipcRenderer.invoke('cloudsave:list'),
     migrateCrStorage: () => ipcRenderer.invoke('cloudsave:migrate-cr')
   },
@@ -95,8 +95,7 @@ contextBridge.exposeInMainWorld('electron', {
     switchMode: (target: 'pure' | 'classic') => ipcRenderer.invoke('ost:switch-mode', target),
     launchSteam: () => ipcRenderer.invoke('ost:launch-steam'),
     launchSteamNative: () => ipcRenderer.invoke('ost:launch-steam-native'),
-    scanAntiCheatGames: () => ipcRenderer.invoke('ost:scan-anticheat-games'),
-    openMedia: () => ipcRenderer.invoke('ost:open-media')
+    scanAntiCheatGames: () => ipcRenderer.invoke('ost:scan-anticheat-games')
   },
   invoke: (channel: string, ...args: any[]) => {
     if (!isAllowedInvoke(channel)) {

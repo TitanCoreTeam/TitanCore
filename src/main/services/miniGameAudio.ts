@@ -35,7 +35,7 @@ let rafId = 0
 let isCapturing = false
 let isInitializing = false
 
-let dataArray: Uint8Array = new Uint8Array(0)
+let dataArray: Uint8Array<ArrayBuffer> = new Uint8Array(0)
 let prevBass = 0
 let prevMid = 0
 let prevTotal = 0

@@ -1,6 +1,6 @@
 {
   "name": "TitanCore",
-  "version": "2.1.9",
+  "version": "2.2.1",
   "main": "dist-electron/main/index.js",
   "scripts": {
     "dev": "vite",

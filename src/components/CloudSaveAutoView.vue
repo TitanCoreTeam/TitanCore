@@ -210,6 +210,27 @@
         </div>
       </div>
 
+      <!-- CLI 工具诊断告警条（权限拦截/缺失/配置读取异常） -->
+      <div
+        v-if="cliWarningText"
+        class="mt-3 px-4 py-2.5 rounded-xl border flex items-center justify-between gap-3 flex-wrap transition-all"
+        :class="currentTheme === 'paper'
+          ? 'bg-[#fbefe9] border-[#e3bcb3] text-[#993e32]'
+          : currentTheme === 'anime'
+          ? 'bg-rose-50 border-rose-200 text-rose-700'
+          : 'bg-red-950/35 border-red-700/45 text-red-200'"
+      >
+        <div class="flex items-center gap-2.5 min-w-0 flex-1">
+          <span class="w-2 h-2 rounded-full bg-red-400 shrink-0"></span>
+          <span class="cs-sub leading-relaxed">{{ cliWarningText }}</span>
+        </div>
+        <button
+          @click="loadAutoConfig"
+          class="cs-ctl-btn rounded-lg font-bold border cursor-pointer shrink-0"
+          :class="dangerBtnClass"
+        >{{ t('cloud.autoRetryCheck') }}</button>
+      </div>
+
       <!-- TC 账号换机免重配条（动态一次性加密信封同步） -->
       <div
         v-if="tcSyncState"
@@ -383,6 +404,30 @@
               >{{ item.gameName || `AppID: ${item.appId}` }}</div>
               <div class="font-code mt-1 cs-sub" :class="mutedTextClass">AppID: {{ item.appId }}</div>
               <div class="flex items-center flex-wrap gap-2 mt-2">
+                <template v-if="item.hasLocal && isPatchItem(item)">
+                  <span
+                    class="px-2 py-0.5 rounded font-bold border cs-tag"
+                    :class="[
+                      currentTheme === 'paper'
+                        ? 'bg-[#fbf3df] text-[#7d5619] border-[#e4cca0]'
+                        : currentTheme === 'anime'
+                        ? 'bg-violet-50 text-violet-700 border-violet-200'
+                        : 'bg-amber-500/10 text-amber-300 border-amber-500/25'
+                    ]"
+                  >{{ t('cloud.patchSourceTag', { source: item.saveSourceLabel || item.saveSource?.toUpperCase() || '' }) }}</span>
+                  <span
+                    v-if="isAutoActive"
+                    class="px-2 py-0.5 rounded font-medium border cs-tag"
+                    :class="[
+                      currentTheme === 'paper'
+                        ? 'bg-[#f4eee1] text-[#8a7f6a] border-[#e2d7be]'
+                        : currentTheme === 'anime'
+                        ? 'bg-slate-50 text-slate-500 border-slate-200'
+                        : 'bg-white/[0.03] text-zinc-400 border-white/10'
+                    ]"
+                  >{{ t('cloud.patchNoAutoSync') }}</span>
+                </template>
+                <template v-else>
                 <span
                   v-if="isAutoActive && item.hasLocal"
                   class="px-2 py-0.5 rounded font-bold border cs-tag"
@@ -430,6 +475,7 @@
                       : 'bg-white/[0.03] text-zinc-500 border-white/10'
                   ]"
                 >{{ t('cloud.crStatusPending') }}</span>
+                </template>
                 <span
                   v-if="!item.hasLocal"
                   class="px-2 py-0.5 rounded border font-bold cs-tag"
@@ -480,12 +526,16 @@ export interface AutoSaveListItem {
   hasLocal: boolean
   hasCloud: boolean
   cloudDate: string
+  saveSource?: string
+  saveSourceLabel?: string
   crSyncState?: 'synced' | 'error' | 'pending'
   crSyncTime?: string
   crSyncVersion?: number
   crSyncError?: string
   crSyncErrorCode?: 'rate_limit' | 'auth' | 'timeout' | 'interrupted' | 'generic'
 }
+
+const isPatchItem = (item: AutoSaveListItem) => Boolean(item.saveSource && item.saveSource !== 'cr')
 
 const props = defineProps<{
   items: AutoSaveListItem[]
@@ -528,6 +578,8 @@ const autoState = ref<{
   hasSavedWebdav?: boolean
   authenticated: boolean
   authError: string
+  cliErrorCode?: string
+  cliErrorDetail?: string
   steamRunning: boolean
   detectedSyncDirs: Array<{ label: string; path: string; kind: string }>
 }>({
@@ -539,10 +591,13 @@ const autoState = ref<{
   hasSavedWebdav: false,
   authenticated: false,
   authError: '',
+  cliErrorCode: '',
+  cliErrorDetail: '',
   steamRunning: false,
   detectedSyncDirs: []
 })
 
+const configLoadError = ref('')
 const editMode = ref<'folder' | 'onedrive' | 'webdav'>('folder')
 const configExpanded = ref(false)
 const savingCfg = ref(false)
@@ -574,6 +629,22 @@ const isAutoActive = computed(() => {
 
 const hasSavedWebDav = computed(() => {
   return Boolean(autoState.value.hasSavedWebdav || (autoState.value.provider === 'webdav' && autoState.value.hasCredentials))
+})
+
+const cliWarningText = computed(() => {
+  if (configLoadError.value) {
+    return t('cloud.autoMsgLoadConfigFail', { detail: configLoadError.value })
+  }
+  switch (autoState.value.cliErrorCode) {
+    case 'CLI_EPERM':
+      return t('cloud.autoMsgCliEperm')
+    case 'CLI_MISSING':
+      return t('cloud.autoMsgCliMissing')
+    case 'CLI_EXEC_FAIL':
+      return t('cloud.autoMsgCliExecFail', { detail: autoState.value.cliErrorDetail || 'ERROR' })
+    default:
+      return ''
+  }
 })
 
 const activeProviderName = computed(() => {
@@ -673,6 +744,10 @@ function formatVerifyLiveMessage(res: any): string {
       return t('cloud.autoMsgFolderErr', { detail: res?.params?.detail || '' })
     case 'CLI_MISSING':
       return t('cloud.autoMsgCliMissing')
+    case 'CLI_EPERM':
+      return t('cloud.autoMsgCliEperm')
+    case 'CLI_EXEC_FAIL':
+      return t('cloud.autoMsgCliExecFail', { detail: res?.params?.detail || res?.msg || 'ERROR' })
     case 'NOT_ENABLED':
       return t('cloud.autoMsgNotEnabled')
     case 'LIVE_FAIL':
@@ -737,6 +812,7 @@ function swalColors() {
 }
 
 async function loadAutoConfig() {
+  configLoadError.value = ''
   try {
     const res = await window.electron.invoke('cloudsave:auto-get-config')
     if (!res) return
@@ -750,7 +826,8 @@ async function loadAutoConfig() {
     if (res.provider === 'onedrive' || res.provider === 'webdav' || res.provider === 'folder') {
       editMode.value = res.provider
     }
-  } catch (e) {
+  } catch (e: any) {
+    configLoadError.value = String(e?.message || e || 'UNKNOWN')
     console.warn('[CloudSaveAutoView] loadAutoConfig failed:', e)
   }
 }

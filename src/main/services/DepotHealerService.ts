@@ -233,17 +233,8 @@ export class DepotHealerService {
       }
     }
 
-    // 匹配 CDN 通用简写响应: Received 401 (Unauthorized) HTTP response for depot 1209460
-    const regex401Fallback = /Received 401\s*\(Unauthorized\)\s*HTTP response for depot\s*(\d+)/gi
-    while ((match = regex401Fallback.exec(logText)) !== null) {
-      const depotId = parseInt(match[1], 10)
-      if (depotId > 0) {
-        const appId = this.findAppIdForDepot(depotId)
-        if (appId) {
-          this.healDepot(appId, depotId, '401_fallback_ignore')
-        }
-      }
-    }
+    // Transient HTTP 401 responses on individual CDN nodes are retried automatically by Steam;
+    // never blindly convert them into permanent ignore_depot() rules (which breaks main/workshop depots).
 
     // 4. 指纹四：无法获取内容密钥/分卷仍处于加密状态 (Failed to get content key for depot / Depot is encrypted)
     // 匹配: AppID 1888160 update canceled : Failed to get content key for depot 1888162 (Depot is encrypted)
@@ -488,9 +479,15 @@ export class DepotHealerService {
   }
 
   /**
-   * 处理 401 鉴权失效清单：优先预灌本地缓存，备选自动排除
+   * 处理 401 鉴权失效清单：仅尝试从归档库预灌本地缓存，绝不因单次 CDN 401 拉黑主分卷/工坊分卷
    */
   private static async heal401Depot(depotId: number, gid: string): Promise<void> {
+    const appId = this.findAppIdForDepot(depotId) || 0
+    // Workshop mod updates use depot/<appId>/manifest/... and commonly hit transient 401 before succeeding on another CDN node.
+    if (appId > 0 && depotId === appId) {
+      return
+    }
+
     const cacheKey = `401:${depotId}:${gid}`
     const now = Date.now()
     const lastHealed = this.healedCache.get(cacheKey) || 0
@@ -499,20 +496,18 @@ export class DepotHealerService {
     }
     this.healedCache.set(cacheKey, now)
 
-    console.log(`[DepotHealerService] 检测到 Depot ${depotId} 清单 ${gid} 触发 401 Unauthorized，启动自愈...`)
+    console.log(`[DepotHealerService] 检测到 Depot ${depotId} 清单 ${gid} 触发 401 Unauthorized，尝试归档预灌...`)
 
     // 优先：尝试从 manifest 备份归档库拉取完整已解密 manifest 预灌入 depotcache
     const preseeded = await this.tryFetchAndPreseedManifest(depotId, gid)
-    const appId = this.findAppIdForDepot(depotId) || 0
     if (preseeded) {
       this.notifyUser(appId, depotId, 'manifest_preseeded')
       return
     }
 
-    // 备选：若云端归档亦无此清单，则定位其所属游戏并将其作为无效死包排除
-    if (appId > 0) {
-      this.healDepot(appId, depotId, '401_fallback_ignore')
-    }
+    // Never fall back to ignore_depot() on transient 401: Steam retries alternate CDN nodes automatically,
+    // and explicit unfixable errors are handled by missing_key / invalid_encryption with primary-depot guards.
+    console.log(`[DepotHealerService] 归档库暂无 Depot ${depotId}_${gid}，交由 Steam 自动切换 CDN 重试（不拉黑）`)
   }
 
   /**
@@ -939,9 +934,76 @@ export class DepotHealerService {
   }
 
   /**
+   * Hard guard: never strip decryption keys or append ignore_depot() for base AppID / Workshop depot
+   * or any non-DLC primary depot currently listed in appmanifest_<appId>.acf InstalledDepots.
+   */
+  private static isProtectedPrimaryDepot(appId: number, depotId: number): boolean {
+    if (depotId <= 0 || appId <= 0) return true
+    if (depotId === appId) return true
+    const steamPath = this.currentSteamPath || ''
+    if (!steamPath) return false
+
+    const libs = new Set<string>([path.normalize(steamPath)])
+    try {
+      const vdfPath = path.join(steamPath, 'steamapps', 'libraryfolders.vdf')
+      if (fs.existsSync(vdfPath)) {
+        const vdf = fs.readFileSync(vdfPath, 'utf-8')
+        const re = /"path"\s*"([^"]+)"/gi
+        let m: RegExpExecArray | null
+        while ((m = re.exec(vdf)) !== null) {
+          const p = m[1].replace(/\\\\/g, '\\').trim()
+          if (p) libs.add(path.normalize(p))
+        }
+      }
+    } catch {}
+
+    for (const lib of libs) {
+      const acfPath = path.join(lib, 'steamapps', `appmanifest_${appId}.acf`)
+      if (!fs.existsSync(acfPath)) continue
+      try {
+        const raw = fs.readFileSync(acfPath, 'utf-8')
+        const startIdx = raw.indexOf('"InstalledDepots"')
+        if (startIdx < 0) continue
+        const openBrace = raw.indexOf('{', startIdx)
+        if (openBrace < 0) continue
+
+        // Walk InstalledDepots braces to isolate each direct child depot block
+        let depth = 0
+        let endIdx = raw.length
+        for (let i = openBrace; i < raw.length; i++) {
+          if (raw[i] === '{') depth++
+          else if (raw[i] === '}') {
+            depth--
+            if (depth === 0) {
+              endIdx = i
+              break
+            }
+          }
+        }
+        const section = raw.slice(openBrace + 1, endIdx)
+        const depotKeyRe = new RegExp(`"${depotId}"\\s*\\{([^}]*)\\}`, 'i')
+        const dm = depotKeyRe.exec(section)
+        if (dm) {
+          const block = dm[1] || ''
+          // Only DLC depots carry "dlcappid"; a depot without it is a primary base-game depot
+          if (!/"dlcappid"\s*"\d+"/i.test(block)) {
+            return true
+          }
+        }
+      } catch {}
+    }
+    return false
+  }
+
+  /**
    * 执行单个死包的自动排除与通知
    */
   private static healDepot(appId: number, depotId: number, reason: string = 'missing_key'): void {
+    if (this.isProtectedPrimaryDepot(appId, depotId)) {
+      console.warn(`[DepotHealerService] 保护拦截：拒绝拉黑主游戏/工坊分卷 AppID=${appId} Depot=${depotId} (reason=${reason})`)
+      return
+    }
+
     const cacheKey = `${appId}:${depotId}`
     const now = Date.now()
     const lastHealed = this.healedCache.get(cacheKey) || 0

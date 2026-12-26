@@ -164,6 +164,10 @@ const ERROR_CODE_MAP: Record<string, string> = {
   'DIAG_PATTERN_DIR': 'diag.patternDirName',
   'DIAG_PATTERN_OK': 'diag.patternOk',
   'DIAG_PATTERN_STALE': 'diag.patternStale',
+  'DIAG_CLOUD_NODE': 'diag.cloudNodeName',
+  'DIAG_CLOUD_OK': 'diag.cloudOk',
+  'DIAG_CLOUD_SWITCHED': 'diag.cloudSwitched',
+  'DIAG_CLOUD_FAIL': 'diag.cloudFail',
   'DIAG_MANIFEST_URL': 'diag.manifestUrlName',
   'DIAG_URL_OK': 'diag.urlOk',
   'DIAG_URL_FAIL': 'diag.urlFail',
@@ -208,6 +212,7 @@ const ERROR_CODE_MAP: Record<string, string> = {
   'ERR_ACCESS_DENIED': 'errors.accessDenied',
   'ERR_NOT_A_DIRECTORY': 'errors.notADirectory',
   'ERR_INVALID_ACCOUNT_OR_APP_ID': 'errors.invalidAccountOrAppId',
+  'ERR_INVALID_SAVE_SOURCE': 'errors.invalidSaveSource',
   'ERR_INVALID_EXENAME': 'errors.invalidExeName',
   'ERR_GAME_WONT_START': 'errors.gameWontStart',
   'ERR_LAUNCH_54': 'errors.launch54',
@@ -232,6 +237,10 @@ const ERROR_CODE_MAP: Record<string, string> = {
   'ERR_RACE_ALL_FAILED': 'errors.raceAllFailed',
   'ERR_TLS_CERT_ALTNAME_INVALID': 'errors.tlsCertMismatch',
   'CERT_HAS_EXPIRED': 'errors.tlsCertMismatch',
+  'CERT_NOT_YET_VALID': 'errors.tlsCertMismatch',
+  'UNABLE_TO_GET_ISSUER_CERT_LOCALLY': 'errors.tlsCertMismatch',
+  'UNABLE_TO_GET_ISSUER_CERT': 'errors.tlsCertMismatch',
+  'SELF_SIGNED_CERT_IN_CHAIN': 'errors.tlsCertMismatch',
   'UNABLE_TO_VERIFY_LEAF_SIGNATURE': 'errors.tlsCertMismatch',
   'DEPTH_ZERO_SELF_SIGNED_CERT': 'errors.tlsCertMismatch',
   'ERR_TLS_CERT_SIGNATURE_ALGORITHM_UNSUPPORTED': 'errors.tlsCertMismatch',
@@ -305,6 +314,7 @@ const SUCCESS_CODE_MAP: Record<string, string> = {
   'SUCCESS_CLOUD_RESTORED_ALIGNED': 'errors.cloudRestoreAligned',
   'SUCCESS_CLOUD_RESTORED_LOCAL': 'errors.cloudRestoreDoneLocal',
   'SUCCESS_CLOUD_RESTORED_ALIGNED_LOCAL': 'errors.cloudRestoreAlignedLocal',
+  'SUCCESS_CLOUD_RESTORED_PATCH': 'errors.cloudRestoreDonePatch',
   'SUCCESS_CLOUD_DELETED': 'errors.cloudDeleted',
   'SUCCESS_ENGINE_UPDATED': 'errors.engineUpdatedTpl',
   'SUCCESS_ENGINE_AUTO': 'errors.engineAutoMode',
@@ -324,8 +334,8 @@ function formatRaceMirrorDetails(detailInfo: string): string {
     }
     const label = m[1]
     const rawCode = m[2].trim()
-    const upper = rawCode.toUpperCase()
-    const reason = ERROR_CODE_MAP[upper] ? t(upper) : rawCode
+    const baseCode = rawCode.replace(/\[.*\]$/, '').trim().toUpperCase()
+    const reason = ERROR_CODE_MAP[baseCode] ? t(baseCode) : rawCode
     return { label, reason }
   })
   const objItems = translated.filter((x): x is { label: string; reason: string } => typeof x !== 'string')

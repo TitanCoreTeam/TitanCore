@@ -1,8 +1,18 @@
 <template>
   <Transition name="splash-fade">
-    <div v-if="showBootSplash" class="fixed inset-0 z-[9999] bg-[#000000] flex items-center justify-center boot-splash select-none overflow-hidden" :class="{ 'pointer-events-none': !showBootSplash }">
+    <div
+      v-if="showBootSplash"
+      class="fixed inset-0 z-[9999] flex items-center justify-center boot-splash select-none overflow-hidden"
+      :class="[
+        currentTheme === 'paper' ? 'bg-[#f4efe2]' : currentTheme === 'anime' ? 'bg-[#fff6fa]' : currentTheme === 'minimal' ? 'bg-[#04060b]' : 'bg-[#000000]',
+        { 'pointer-events-none': !showBootSplash }
+      ]"
+    >
       <div class="relative flex items-center justify-center">
-        <h1 class="tc-pure-logo font-black font-code select-none">
+        <h1
+          class="tc-pure-logo font-black font-code select-none"
+          :style="currentTheme === 'paper' ? { color: '#56693b' } : currentTheme === 'anime' ? { color: '#ec4899' } : {}"
+        >
           T
         </h1>
       </div>
@@ -11,7 +21,7 @@
 
   <div
     v-if="showInitError"
-    class="fixed inset-0 z-[9999] backdrop-blur-md flex items-center justify-center"
+    class="fixed inset-0 z-[9999] flex items-center justify-center"
     :class="currentTheme === 'paper' ? 'bg-[#353024]/30' : 'bg-black/95'"
   >
     <div
@@ -152,7 +162,7 @@
       <!-- 原版经典工业暗黑顶栏 (1:1 像素级对齐图2原版母本) -->
       <header 
         v-else
-        class="h-20 w-full flex items-center px-8 border-b z-20 backdrop-blur-sm sticky top-0 select-none bg-black/50 border-white/5" 
+        class="h-20 w-full flex items-center px-8 border-b z-20 sticky top-0 select-none bg-[#050608]/92 border-white/5" 
         style="-webkit-app-region: drag;"
       >
         <div class="flex-1">
@@ -167,7 +177,7 @@
             <div class="steam-restart-container relative group">
               <div class="flowing-light-ring" :class="{ 'stop-animation': performanceMode, 'active': feedbackStore.hasUnread }" style="background: conic-gradient(from 180deg, #ff00aa 0%, transparent 60%);"></div>
               <button @click="goToFeedback" class="w-10 h-10 rounded-full flex items-center justify-center transition-all duration-300 relative z-10 cursor-pointer" :class="feedbackStore.hasUnread ? 'bg-[#ff00aa]/20 text-[#ff00aa] shadow-[0_0_15px_rgba(255,0,170,0.5)]' : 'text-text-muted hover:bg-white/10 hover:text-[#ff00aa]'" :title="t('nav.uplink')">
-                <div v-if="feedbackStore.hasUnread" class="absolute top-2 right-2 w-2 h-2 rounded-full bg-[#ff00aa] animate-ping"></div>
+                <div v-if="feedbackStore.hasUnread" class="absolute top-2 right-2 w-2 h-2 rounded-full bg-[#ff00aa] shadow-[0_0_6px_#ff00aa]"></div>
                 <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"></path></svg>
               </button>
             </div>
@@ -213,7 +223,7 @@
       <!-- 全局进度条 -->
       <div 
         v-if="globalBusy" 
-        :class="currentTheme === 'minimal' ? 'top-0 bg-white/10' : (currentTheme === 'paper' ? 'top-[calc(4.25rem_-_1px)] bg-[#353024]/10' : (currentTheme === 'anime' ? 'top-[calc(4rem_-_1px)] bg-black/50' : 'top-[calc(5rem_-_1px)] bg-black/50'))" class="absolute left-0 w-full h-1 z-50 overflow-hidden pointer-events-none"
+        :class="currentTheme === 'minimal' ? 'top-0 bg-white/10' : (currentTheme === 'paper' ? 'top-[calc(4.25rem_-_1px)] bg-[#353024]/10' : (currentTheme === 'anime' ? 'top-[68px] bg-[#f5cde0]/45' : 'top-[calc(5rem_-_1px)] bg-black/50'))" class="absolute left-0 w-full h-1 z-50 overflow-hidden pointer-events-none"
       >
         <div class="h-full transition-colors duration-300 ease-out" :class="[topBarColorClass, (performanceMode || (latestActiveTask && latestActiveTask.status !== 'active' && latestActiveTask.status !== 'waiting')) ? 'w-full' : 'w-1/2 animate-progress-gpu']"></div>
       </div>
@@ -229,6 +239,40 @@
         <FeedbackView v-if="currentView === 'uplink'" class="h-full" />
         <HajimiBeat v-if="currentView === 'hajimi_beat'" class="h-full" />
       </div>
+
+      <!-- 剪贴板 Steam / SteamDB 链接静默直达胶囊 -->
+      <Transition name="clipboard-pill">
+        <div
+          v-if="clipboardSteamPrompt"
+          class="absolute left-1/2 -translate-x-1/2 z-[60] max-w-[calc(100%-2rem)] flex items-center gap-3 pl-4 pr-2 py-2 rounded-full border shadow-2xl select-none"
+          :class="[currentTheme === 'minimal' ? 'bottom-[92px]' : 'bottom-6', clipboardPillUi.shell]"
+        >
+          <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" class="shrink-0" :class="clipboardPillUi.icon">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+          </svg>
+          <span class="min-w-0 truncate text-xs sm:text-[13px] font-medium">
+            {{ t('app.clipboardSteamDetected', { appId: clipboardSteamPrompt.appId }) }}
+          </span>
+          <button
+            type="button"
+            @click="openClipboardSteamApp"
+            class="px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer active:scale-95"
+            :class="clipboardPillUi.cta"
+          >
+            {{ t('app.clipboardDirectOpen') }}
+          </button>
+          <button
+            type="button"
+            @click="dismissClipboardSteamPrompt"
+            class="w-6 h-6 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            :class="clipboardPillUi.close"
+          >
+            <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      </Transition>
     </main>
   </div>
 
@@ -419,7 +463,7 @@
         : (currentTheme === 'paper'
           ? 'bg-[#fffdf7]/98 border border-[rgba(90,78,56,0.14)] shadow-[0_24px_60px_-14px_rgba(62,54,38,0.22)] text-[#353024]'
           : (currentTheme === 'minimal' 
-            ? 'bg-[#10182b]/85 backdrop-blur-2xl border border-white/25 shadow-[0_28px_70px_rgba(0,0,0,0.75),inset_0_1.5px_1px_rgba(255,255,255,0.38)] text-white' 
+            ? 'bg-[#10182b]/96 border border-white/25 shadow-[0_16px_36px_rgba(0,0,0,0.72),inset_0_1.5px_1px_rgba(255,255,255,0.38)] text-white' 
             : 'bg-[#0a0a0a] border border-white/[0.08] shadow-[0_16px_48px_rgba(0,0,0,0.8)] text-white'))"
     >
       <div 
@@ -446,7 +490,7 @@
                 ? 'bg-white/[0.05] border-white/15 text-slate-200' 
                 : 'bg-white/[0.03] border-white/[0.06] text-zinc-300'))"
         >
-          <p class="engine-update-desc text-sm font-code leading-relaxed" :class="currentTheme === 'anime' ? 'text-[#4a2c40]' : (currentTheme === 'paper' ? 'text-[#353024]' : 'text-zinc-200')" v-html="t('settings.engine.updateDesc', { engine: engineUpdateInfo.engine.toUpperCase(), version: engineUpdateInfo.version })"></p>
+          <p class="engine-update-desc text-sm font-code leading-relaxed" :class="currentTheme === 'anime' ? 'text-[#4a2c40]' : (currentTheme === 'paper' ? 'text-[#353024]' : 'text-zinc-200')" v-html="t('settings.engine.updateDesc', { engine: escapeHtml(engineUpdateInfo.engine.toUpperCase()), version: escapeHtml(engineUpdateInfo.version) })"></p>
           <p class="text-xs font-code" :class="currentTheme === 'anime' ? 'text-[#9e738c]' : (currentTheme === 'paper' ? 'text-[#6b6251]' : 'text-zinc-400')">{{ t('settings.engine.updateDetail') }}</p>
           <div class="w-full h-px my-1" :class="currentTheme === 'anime' ? 'bg-[#ffd6e7]' : (currentTheme === 'paper' ? 'bg-[rgba(90,78,56,0.13)]' : 'bg-white/[0.1]')"></div>
           <p class="text-xs font-semibold" :class="currentTheme === 'paper' ? 'text-[#ba5243]' : 'text-rose-500'">{{ t('settings.engine.updateWarning') }}</p>
@@ -485,7 +529,7 @@
       : (currentTheme === 'paper'
         ? 'max-w-md w-full bg-[#fffdf7]/98 border border-[rgba(90,78,56,0.14)] shadow-[0_24px_60px_-14px_rgba(62,54,38,0.22)] p-7 relative rounded-2xl overflow-hidden text-[#353024]'
         : (currentTheme === 'minimal' 
-          ? 'max-w-md w-full bg-[#10182b]/85 backdrop-blur-2xl border border-white/25 shadow-[0_28px_70px_rgba(0,0,0,0.75),inset_0_1.5px_1px_rgba(255,255,255,0.38)] p-7 relative rounded-3xl overflow-hidden text-white' 
+          ? 'max-w-md w-full bg-[#10182b]/96 border border-white/25 shadow-[0_16px_36px_rgba(0,0,0,0.72),inset_0_1.5px_1px_rgba(255,255,255,0.38)] p-7 relative rounded-3xl overflow-hidden text-white' 
           : 'max-w-md w-full bg-[#0a0a0a] border border-white/[0.08] shadow-[0_16px_48px_rgba(0,0,0,0.8)] p-7 relative overflow-hidden'))"
   >
     <div 
@@ -539,7 +583,7 @@
       : (currentTheme === 'paper'
         ? 'max-w-sm w-full bg-[#fffdf7]/98 border border-[rgba(90,78,56,0.14)] shadow-[0_24px_60px_-14px_rgba(62,54,38,0.22)] p-8 text-center rounded-2xl text-[#353024]'
         : (currentTheme === 'minimal' 
-          ? 'max-w-sm w-full bg-[#10182b]/85 backdrop-blur-2xl border border-white/25 shadow-[0_28px_70px_rgba(0,0,0,0.75),inset_0_1.5px_1px_rgba(255,255,255,0.38)] p-8 text-center text-white rounded-3xl' 
+          ? 'max-w-sm w-full bg-[#10182b]/96 border border-white/25 shadow-[0_16px_36px_rgba(0,0,0,0.72),inset_0_1.5px_1px_rgba(255,255,255,0.38)] p-8 text-center text-white rounded-3xl' 
           : 'max-w-sm w-full bg-[#0e0e14] border border-[#00f3ff]/30 shadow-[0_0_50px_rgba(0,243,255,0.15)] p-8 text-center'))"
   >
     <div class="flex flex-col items-center text-center">
@@ -556,7 +600,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch, nextTick, defineAsyncComponent } from 'vue'
 import { useAuthStore } from './stores/authStore'
 import { useDiscoveryStore } from './stores/discoveryStore'
 import { useLibraryStore } from './stores/libraryStore'
@@ -575,13 +619,13 @@ import PaperAmbientLayer from './themes/paper/PaperAmbientLayer.vue'
 import SakuraClickFx from './themes/anime/SakuraClickFx.vue'
 import SpatialAmbientLayer from './themes/minimal/SpatialAmbientLayer.vue'
 import DiscoveryView from './components/DiscoveryView.vue'
-import TransmissionsView from './components/TransmissionsView.vue'
-import SettingsView from './components/SettingsView.vue'
 import LibraryView from './components/LibraryView.vue'
 import NexusGateView from './components/NexusGateView.vue'
-import FeedbackView from './components/FeedbackView.vue'
-import CollectionView from './components/CollectionView.vue'
-import HajimiBeat from './components/HajimiBeat.vue'
+const TransmissionsView = defineAsyncComponent(() => import('./components/TransmissionsView.vue'))
+const SettingsView = defineAsyncComponent(() => import('./components/SettingsView.vue'))
+const FeedbackView = defineAsyncComponent(() => import('./components/FeedbackView.vue'))
+const CollectionView = defineAsyncComponent(() => import('./components/CollectionView.vue'))
+const HajimiBeat = defineAsyncComponent(() => import('./components/HajimiBeat.vue'))
 import BaseModal from './components/common/BaseModal.vue'
 import { useSteamLauncher } from './composables/useSteamLauncher'
 import Swal from 'sweetalert2'
@@ -688,7 +732,13 @@ const showBootSplash = ref(true)
 const showEngineUpdateModal = ref(false)
 const isUpdatingEngine = ref(false)
 const engineUpdateInfo = ref({ version: 0, engine: '' })
-const hasCheckedFmvUpdate = ref(false)
+const escapeHtml = (val: unknown): string =>
+  String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
 
 // 顶栏任务状态
 const latestActiveTask = computed(() => {
@@ -776,6 +826,67 @@ const handleDeepLinkDeploy = async (payload: { appId?: string } | null | undefin
   currentView.value = 'nexus_gate'
   await nextTick()
   await searchStore.doSearch(appId)
+}
+
+const STEAM_URL_RE = /(?:https?:\/\/)?(?:store\.steampowered\.com\/app|steamdb\.info\/app)\/(\d{3,10})(?:[/?#]|$)/i
+const clipboardSteamPrompt = ref<{ appId: string; raw: string } | null>(null)
+const clipboardPillUi = computed(() => {
+  if (currentTheme.value === 'paper') return { shell: 'bg-[#fffdf7]/95 border-[#d4b77b] text-[#353024] shadow-[0_12px_32px_rgba(62,54,38,0.18)]', icon: 'text-[#667b48]', cta: 'bg-[#667b48] hover:bg-[#56693b] text-[#fffdf7]', close: 'text-[#6b6251] hover:bg-[#f6ebd0]' }
+  if (currentTheme.value === 'anime') return { shell: 'bg-white/95 border-[#ffc2d9] text-[#4a2c40] shadow-[0_12px_32px_rgba(255,133,179,0.28)]', icon: 'text-[#d63b7c]', cta: 'bg-gradient-to-r from-[#ff7eb3] to-[#ff94c2] text-white hover:brightness-105', close: 'text-[#7a4e6b] hover:bg-[#fff0f6]' }
+  if (currentTheme.value === 'minimal') return { shell: 'bg-[#090f1d]/90 border-white/25 text-white shadow-[0_18px_42px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.28)]', icon: 'text-[#bae6fd]', cta: 'bg-gradient-to-r from-white to-[#c8e6ff] text-[#050811] hover:brightness-105', close: 'text-white/55 hover:bg-white/15 hover:text-white' }
+  return { shell: 'bg-[#0b0e16]/94 border-[#00f3ff]/45 text-white shadow-[0_12px_36px_rgba(0,243,255,0.18)]', icon: 'text-[#00f3ff]', cta: 'bg-[#00f3ff] hover:bg-[#33f6ff] text-[#05070a]', close: 'text-white/55 hover:bg-white/15 hover:text-white' }
+})
+let lastHandledClipboardRaw = ''
+let clipboardPromptTimer: ReturnType<typeof setTimeout> | null = null
+let clipboardCheckTimer: ReturnType<typeof setTimeout> | null = null
+
+const dismissClipboardSteamPrompt = () => {
+  if (clipboardPromptTimer) {
+    clearTimeout(clipboardPromptTimer)
+    clipboardPromptTimer = null
+  }
+  clipboardSteamPrompt.value = null
+}
+
+const checkClipboardForSteamUrl = async () => {
+  if (!document.hasFocus() || showBootSplash.value || showWelcomeModal.value || showUpdateCountdown.value || !authStore.isLoggedIn) return
+  try {
+    if (!navigator?.clipboard?.readText) return
+    const raw = await navigator.clipboard.readText()
+    const trimmed = String(raw || '').trim()
+    if (!trimmed || trimmed === lastHandledClipboardRaw) return
+    const m = trimmed.match(STEAM_URL_RE)
+    if (!m) return
+    lastHandledClipboardRaw = trimmed
+    clipboardSteamPrompt.value = { appId: m[1], raw: trimmed }
+    if (clipboardPromptTimer) clearTimeout(clipboardPromptTimer)
+    clipboardPromptTimer = setTimeout(() => {
+      clipboardPromptTimer = null
+      clipboardSteamPrompt.value = null
+    }, 6000)
+  } catch {
+    // 剪贴板不可读或无权限时完全静默
+  }
+}
+
+const onWindowFocusClipboard = () => {
+  document.documentElement.classList.remove('tc-window-unfocused')
+  if (clipboardCheckTimer) clearTimeout(clipboardCheckTimer)
+  clipboardCheckTimer = setTimeout(() => {
+    clipboardCheckTimer = null
+    checkClipboardForSteamUrl()
+  }, 100)
+}
+const onWindowBlurPause = () => {
+  document.documentElement.classList.add('tc-window-unfocused')
+}
+
+const openClipboardSteamApp = () => {
+  const appId = clipboardSteamPrompt.value?.appId
+  dismissClipboardSteamPrompt()
+  if (appId) {
+    handleDeepLinkDeploy({ appId })
+  }
 }
 
 watch(() => authStore.isLoggedIn, (loggedIn) => {
@@ -918,6 +1029,7 @@ watch(currentTheme, (theme) => {
 })
 
 const handleVisibilityChange = () => {
+  document.documentElement.classList.toggle('tc-window-paused', document.hidden)
   if (currentTheme.value === 'paper' || currentTheme.value === 'anime' || audioSyncLevel.value !== 1 || performanceMode.value) return
   if (document.hidden) {
     cleanupAudioSync()
@@ -1054,7 +1166,6 @@ const executeEngineUpdate = async () => {
     if (res?.success) {
       showEngineUpdateModal.value = false
       await Swal.fire({ title: t('app.engineUpdateSuccess'), text: t(res.msg), icon: 'success', background: isPaper ? '#fffdf7' : '#121212', color: isPaper ? '#353024' : '#00f3ff', timer: 3000, showConfirmButton: false })
-      setTimeout(() => checkFmvEngineUpdate(), 300)
     } else {
       Swal.fire({ title: t('app.overwriteFailed'), text: res?.msg ? t(res.msg) : t('app.unknownBlock'), icon: 'error', background: isPaper ? '#fffdf7' : '#121212', color: isPaper ? '#353024' : '#fff', confirmButtonColor: isPaper ? '#ba5243' : '#ef4444' })
     }
@@ -1065,97 +1176,8 @@ const executeEngineUpdate = async () => {
   }
 }
 
-const isAnyUpdateOrExpModalBusy = (): boolean => {
-  return (
-    showAppUpdateModal.value ||
-    showEngineUpdateModal.value ||
-    showUpdateCountdown.value ||
-    isUpdatingEngine.value ||
-    !!(window as any).__titanExpModalOpen ||
-    Swal.isVisible()
-  )
-}
-
 const handleEngineUpdateModalClose = () => {
   showEngineUpdateModal.value = false
-  setTimeout(() => checkFmvEngineUpdate(), 300)
-}
-
-const checkFmvEngineUpdate = async () => {
-  if (hasCheckedFmvUpdate.value || (window as any).__titanFmvCheckedThisSession) return
-  if (isAnyUpdateOrExpModalBusy()) return
-  hasCheckedFmvUpdate.value = true
-  try {
-    const enabled = await window.electron.invoke('sys:get-config', 'pref_enable_fmv_engine')
-    if (!enabled) return
-
-    const res = await window.electron.invoke('tools:fmv-check-update')
-    if (!res?.checked || !res?.hasUpdate) return
-    if (isAnyUpdateOrExpModalBusy()) return
-
-    const isPaper = currentTheme.value === 'paper'
-    const isAnime = currentTheme.value === 'anime'
-    const bg = isPaper ? '#fffdf7' : (isAnime ? '#fffcfd' : '#121212')
-    const fg = isPaper ? '#353024' : (isAnime ? '#4a2c40' : '#ffffff')
-
-    const verLabel = res.remoteVersion ? ` v${res.remoteVersion}` : ''
-    const sizeText = res.remoteSize > 0 ? ` (${(res.remoteSize / 1024).toFixed(0)} KB)` : ''
-    const detail = res.reason === 'missing_files'
-      ? `检测到影游兼容引擎部分组件缺失，需要重新拉取完整包${verLabel}${sizeText}。`
-      : `检测到影游兼容引擎新版本${verLabel}${sizeText}（含最新游戏兼容规则），建议更新后继续游玩。`
-
-    const choice = await Swal.fire({
-      title: res.reason === 'missing_files' ? '影游兼容引擎需要修复' : '发现影游兼容引擎更新',
-      text: detail,
-      icon: 'info',
-      showCancelButton: true,
-      confirmButtonText: '立即更新',
-      cancelButtonText: '稍后再说',
-      background: bg,
-      color: fg,
-      confirmButtonColor: isPaper ? '#667b48' : (isAnime ? '#ff7eb3' : '#00f3ff')
-    })
-
-    if (!choice.isConfirmed) return
-
-    Swal.fire({
-      title: '正在更新影游兼容引擎...',
-      text: '请稍候，正在下载并校验组件完整性',
-      allowOutsideClick: false,
-      allowEscapeKey: false,
-      didOpen: () => Swal.showLoading(),
-      background: bg,
-      color: fg
-    })
-
-    const installRes = await window.electron.invoke('tools:fmv-install', true)
-    if (installRes?.success) {
-      Swal.fire({
-        title: '影游兼容引擎已更新',
-        text: installRes.version ? `当前版本 v${installRes.version}` : '组件校验通过，已可直接使用。',
-        icon: 'success',
-        background: bg,
-        color: isPaper ? '#353024' : (isAnime ? '#4a2c40' : '#00f3ff'),
-        timer: 2500,
-        showConfirmButton: false
-      })
-    } else {
-      const errRaw = String(installRes?.error || '未知错误')
-      const errText = errRaw.includes('ERR_FMV_FILE_LOCKED')
-        ? '检测到影游正在运行并占用组件文件，请先关闭游戏后再尝试更新'
-        : errRaw
-      Swal.fire({
-        title: '影游兼容引擎更新失败',
-        text: errText,
-        icon: 'error',
-        background: bg,
-        color: fg,
-        confirmButtonColor: isPaper ? '#ba5243' : (isAnime ? '#ff7eb3' : '#ef4444')
-      })
-    }
-  } catch (e) {
-    console.warn('[App] FMV 引擎更新检测跳过:', e)
-  }
 }
 
 const checkAppUpdate = async () => {
@@ -1207,12 +1229,9 @@ const checkEngineUpdate = async () => {
         engine: currentEngine
       }
       showEngineUpdateModal.value = true
-    } else {
-      await checkFmvEngineUpdate()
     }
   } catch (e) {
     console.warn('[App] 引擎更新检测失败:', e)
-    await checkFmvEngineUpdate()
   }
 }
 
@@ -1378,6 +1397,10 @@ onMounted(async () => {
   }
 
   window.addEventListener('titan-navigate', handleNavigationBroadcast)
+  window.addEventListener('focus', onWindowFocusClipboard)
+  window.addEventListener('blur', onWindowBlurPause)
+  document.documentElement.classList.toggle('tc-window-paused', document.hidden)
+  document.documentElement.classList.toggle('tc-window-unfocused', !document.hasFocus())
   document.addEventListener('visibilitychange', handleVisibilityChange)
 
   let isFirstLaunch = false
@@ -1477,8 +1500,13 @@ onUnmounted(() => {
   }
   document.documentElement.classList.remove('paper-cursor-active', 'paper-cursor-down', 'sakura-cursor-active', 'sakura-cursor-down')
   window.removeEventListener('titan-navigate', handleNavigationBroadcast)
+  window.removeEventListener('focus', onWindowFocusClipboard)
+  window.removeEventListener('blur', onWindowBlurPause)
   window.removeEventListener('feedback:new-reply', handleFeedbackReply)
   document.removeEventListener('visibilitychange', handleVisibilityChange)
+  document.documentElement.classList.remove('tc-window-paused', 'tc-window-unfocused')
+  if (clipboardPromptTimer) clearTimeout(clipboardPromptTimer)
+  if (clipboardCheckTimer) clearTimeout(clipboardCheckTimer)
   unsubLoginSuccess?.()
   unsubTriggerUpdate?.()
   unsubLibUpdated?.()
@@ -1528,6 +1556,15 @@ onUnmounted(() => {
 
 .welcome-modal-content {
   animation: modal-fade-up 0.5s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+.clipboard-pill-enter-active,
+.clipboard-pill-leave-active {
+  transition: opacity 0.22s cubic-bezier(0.16, 1, 0.3, 1), transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.clipboard-pill-enter-from,
+.clipboard-pill-leave-to {
+  opacity: 0;
+  transform: translate(-50%, 10px) scale(0.96);
 }
 @keyframes modal-fade-up {
   0% { transform: translateY(20px) scale(0.98); opacity: 0; }

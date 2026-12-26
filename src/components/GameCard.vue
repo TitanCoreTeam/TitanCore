@@ -7,17 +7,31 @@
     role="button"
     tabindex="0"
   >
+    <!-- 经典主题悬停流光光晕（性能模式下自动由 App.vue 的 .performance-mode .blur-xl / .group:hover .blur-xl 规则静默关闭） -->
+    <div
+      v-if="currentTheme !== 'paper' && currentTheme !== 'anime' && currentTheme !== 'minimal'"
+      class="classic-card-glow pointer-events-none absolute -inset-1 rounded-theme blur-xl opacity-0 group-hover:opacity-75 transition-[opacity,translate] duration-300 ease-out group-hover:-translate-y-2 z-0"
+    ></div>
+
     <div 
-      class="relative h-full w-full overflow-hidden z-10 flex flex-col transition-[transform,box-shadow,border-color] duration-300 ease-out group-hover:-translate-y-2"
+      class="isolate relative h-full w-full overflow-hidden z-10 flex flex-col transition-[transform,translate,box-shadow,border-color] duration-300 ease-out group-hover:-translate-y-2"
       :class="currentTheme === 'paper'
         ? 'rounded-2xl bg-[#fffdf7] border border-[#5a4e38]/15 shadow-[0_8px_24px_-10px_rgba(62,54,38,0.12)] group-hover:shadow-[0_12px_28px_-10px_rgba(62,54,38,0.18)] group-hover:border-[#8c764c]/35'
         : currentTheme === 'anime' 
         ? 'rounded-2xl bg-white border border-pink-200/70 shadow-[0_4px_16px_rgba(244,114,182,0.15)] group-hover:shadow-[0_8px_25px_rgba(244,114,182,0.3)] group-hover:border-pink-300' 
-        : 'rounded-theme bg-bg-panel border border-white/5 group-hover:shadow-[0_0_30px_rgba(var(--primary-rgb),0.2)]'"
+        : 'rounded-theme bg-bg-panel border border-white/5 group-hover:border-primary/60 group-hover:shadow-[0_0_30px_rgba(var(--primary-rgb),0.35)]'"
     >
 
       <!-- 海报图层 (纯净通透，仅底部文字背后留微弱暗晕，去除发灰与黑幕) -->
-      <div class="absolute inset-0 overflow-hidden" :class="currentTheme === 'paper' ? 'bg-[#ede5d4]' : currentTheme === 'anime' ? 'bg-slate-100' : 'bg-[#0a0d14]'">
+      <div
+        class="absolute inset-0 overflow-hidden"
+        :class="[
+          currentTheme === 'paper' ? 'bg-[#ede5d4] rounded-2xl' : currentTheme === 'anime' ? 'bg-slate-100 rounded-2xl' : 'bg-[#0a0d14] rounded-theme'
+        ]"
+        :style="{
+          clipPath: (currentTheme === 'paper' || currentTheme === 'anime') ? 'inset(0 round 16px)' : 'inset(0 round var(--radius-theme, 8px))'
+        }"
+      >
         <TitanImage 
           :id="String(id)" :src="image" :local-steam-first="localSteamFirst"
           class="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
@@ -33,8 +47,15 @@
         ></div>
       </div>
 
+      <!-- 左上角类型微标（仅 SearchResult 开启 showTypeBadge 时显示） -->
+      <div
+        v-if="cardTypeBadge"
+        class="absolute top-3 left-3 z-30 inline-flex items-center px-2 py-0.5 rounded text-[10.5px] leading-none tracking-wider border select-none pointer-events-none"
+        :class="cardTypeBadgeClass"
+      >{{ cardTypeBadge.label }}</div>
+
       <!-- 悬浮操作按钮层 -->
-      <div v-if="!hideControls" class="absolute inset-0 z-30 opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex flex-col items-center justify-center" :class="currentTheme === 'paper' ? 'bg-[#26221A]/35 backdrop-blur-[2px]' : 'bg-black/60 backdrop-blur-[1px]'">
+      <div v-if="!hideControls" class="absolute inset-0 z-30 opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex flex-col items-center justify-center" :class="currentTheme === 'paper' ? 'bg-[#26221A]/42' : 'bg-black/65'">
         <div class="flex items-center gap-2 w-full px-4">
           <button 
             type="button"
@@ -59,13 +80,21 @@
       <!-- 底部主标题与交互区 -->
       <div class="absolute bottom-0 inset-x-0 p-3.5 z-20 flex flex-col justify-end pointer-events-none">
         <div class="relative transition-transform duration-300">
-          <h3 
-            class="text-[17px] leading-tight tracking-wide line-clamp-1 transition-colors duration-300"
-            :class="currentTheme === 'paper' ? 'font-bold text-[#353024] group-hover:text-[#56693b]' : currentTheme === 'anime' ? 'font-black text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)] group-hover:text-pink-300' : 'font-black text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)] group-hover:text-[#00f3ff]'"
-            :title="title"
-          >
-            {{ title }}
-          </h3>
+          <div class="flex items-center justify-between gap-2">
+            <h3 
+              class="text-[17px] leading-tight tracking-wide line-clamp-1 transition-colors duration-300 flex-1"
+              :class="currentTheme === 'paper' ? 'font-bold text-[#353024] group-hover:text-[#56693b]' : currentTheme === 'anime' ? 'font-black text-white [text-shadow:0_2px_4px_rgba(0,0,0,0.95)] group-hover:text-pink-300' : 'font-black text-white [text-shadow:0_2px_4px_rgba(0,0,0,0.95)] group-hover:text-[#00f3ff]'"
+              :title="title"
+            >
+              {{ title }}
+            </h3>
+            <span
+              v-if="hideControls && (isInstalled || isInLibrary)"
+              class="w-2 h-2 rounded-full flex-shrink-0 transition-transform group-hover:scale-110"
+              :class="isInstalled ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.75)]' : 'bg-zinc-400/85 ring-1 ring-white/40'"
+              :title="isInstalled ? t('library.statusDeployed') : t('library.statusCollected')"
+            ></span>
+          </div>
 
           <!-- 开启实验功能【悬停破空升起启动发射台】平时立绘纯净无遮挡，坚决不展示无意义标签 -->
           <div 
@@ -92,12 +121,15 @@ import TitanLaunchButton from './TitanLaunchButton.vue'
 import { useLibraryStore } from '../stores/libraryStore'
 import { useTheme } from '../composables/useTheme'
 import { t } from '../i18n'
+import { resolveCardTypeBadge } from '../utils/appTypeBadge'
 
 const props = defineProps<{
   id: string | number
   title: string
   image: string
   type: string
+  appType?: string | number | null
+  showTypeBadge?: boolean
   tags?: string[]
   isInstalled?: boolean
   isInLibrary?: boolean
@@ -110,6 +142,16 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits(['action', 'collect', 'contextmenu', 'launch'])
+
+const cardTypeBadge = computed(() => props.showTypeBadge ? resolveCardTypeBadge({ type: props.type, appType: props.appType, title: props.title }) : null)
+const cardTypeBadgeClass = computed(() => {
+  const kind = cardTypeBadge.value?.kind
+  if (kind === 'dlc') return 'font-black bg-amber-500/95 text-black border-amber-200 shadow-[0_0_10px_rgba(245,158,11,0.45)]'
+  if (kind === 'music') return 'font-black bg-fuchsia-500/95 text-white border-fuchsia-200 shadow-[0_0_10px_rgba(217,70,239,0.45)]'
+  if (kind === 'software') return 'font-black bg-sky-400/95 text-black border-sky-100 shadow-[0_0_10px_rgba(14,165,233,0.45)]'
+  if (kind === 'demo') return 'font-black bg-teal-400/95 text-black border-teal-100 shadow-[0_0_10px_rgba(20,184,166,0.4)]'
+  return 'font-semibold bg-black/78 text-white/85 border-white/20'
+})
 
 const typeColorClass: Record<string, string> = {
   titan_module: 'bg-primary/20 text-primary border-primary/30',
@@ -192,3 +234,15 @@ const displayButtonClass = computed(() => {
   return 'bg-primary text-black hover:bg-primary-hover font-bold shadow-[0_0_15px_rgba(var(--primary-rgb),0.5)]'
 })
 </script>
+
+<style scoped>
+.classic-card-glow {
+  background: linear-gradient(45deg, #ff0000, #ff7300, #fffb00, #48ff00, #00ffd5, #002bff, #7a00ff, #ff00c8, #ff0000);
+  background-size: 400%;
+  animation: rgb-flow 20s linear infinite;
+  animation-play-state: paused;
+}
+.group:hover .classic-card-glow {
+  animation-play-state: running;
+}
+</style>

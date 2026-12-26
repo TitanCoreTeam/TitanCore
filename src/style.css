@@ -354,10 +354,8 @@ body {
   100% { background-position: 0% 50%; }
 }
 .rgb-glow {
-  background: linear-gradient(45deg, #ff0000, #ff7300, #fffb00, #48ff00, #00ffd5, #002bff, #7a00ff, #ff00c8, #ff0000);
-  background-size: 400%;
-  animation: rgb-flow 20s linear infinite;
-  filter: blur(10px);
+  background: linear-gradient(135deg, rgba(0, 243, 255, 0.28), rgba(139, 92, 246, 0.22), rgba(255, 0, 170, 0.22));
+  box-shadow: 0 0 18px rgba(var(--primary-rgb), 0.35), 0 0 8px rgba(var(--secondary-rgb), 0.2);
 }
 
 @keyframes pulse-glow {
@@ -479,8 +477,8 @@ html.performance-mode .swal2-popup,
   96% { transform: rotate(-4deg) translateZ(0); }
 }
 @keyframes bellGlow {
-  0%, 100% { opacity: 0.6; fill: #00f3ff; }
-  50% { opacity: 1; fill: #fff; }
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
 }
 @keyframes tailSway {
   0%, 100% { transform: rotate(0deg) translateZ(0); }
@@ -529,15 +527,16 @@ html.performance-mode .swal2-popup,
   content: '';
   position: absolute;
   top: 0;
-  left: -50%;
+  left: 0;
   width: 40%;
   height: 100%;
   background: linear-gradient(90deg, transparent, #00f3ff, #ffffff, #00f3ff, transparent);
+  transform: translateX(-100%);
   animation: vip-scan 3s linear infinite;
 }
 @keyframes vip-scan {
-  0% { left: -40%; }
-  100% { left: 100%; }
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(350%); }
 }
 
 /* LV2 永久赞助指挥官徽章 — 零开销 GPU 扫光质感，自动响应 performance-mode */
@@ -845,16 +844,14 @@ html.performance-mode .tc-lv2-badge::after {
 
 /* ================= [ 未来 Future · 磁浮中枢极简黑曜玻璃全局弹窗与 SweetAlert2 适配 ] ================= */
 [data-theme='minimal'] .base-modal-content {
-  background: linear-gradient(160deg, rgba(16, 22, 36, 0.88) 0%, rgba(7, 10, 18, 0.94) 100%) !important;
-  backdrop-filter: blur(36px) saturate(180%) !important;
+  background: linear-gradient(160deg, rgba(16, 22, 36, 0.95) 0%, rgba(7, 10, 18, 0.98) 100%) !important;
   border: 1px solid rgba(255, 255, 255, 0.22) !important;
-  box-shadow: 0 28px 70px -12px rgba(0, 0, 0, 0.82), inset 0 1.5px 1px rgba(255, 255, 255, 0.34) !important;
+  box-shadow: 0 16px 36px -8px rgba(0, 0, 0, 0.78), inset 0 1.5px 1px rgba(255, 255, 255, 0.34) !important;
 }
 [data-theme='minimal'] div:where(.swal2-container) div:where(.swal2-popup) {
-  background: linear-gradient(160deg, rgba(16, 22, 36, 0.90) 0%, rgba(7, 10, 18, 0.95) 100%) !important;
-  backdrop-filter: blur(36px) saturate(180%) !important;
+  background: linear-gradient(160deg, rgba(16, 22, 36, 0.95) 0%, rgba(7, 10, 18, 0.98) 100%) !important;
   border: 1px solid rgba(255, 255, 255, 0.22) !important;
-  box-shadow: 0 28px 70px -12px rgba(0, 0, 0, 0.82), inset 0 1.5px 1px rgba(255, 255, 255, 0.34) !important;
+  box-shadow: 0 16px 36px -8px rgba(0, 0, 0, 0.78), inset 0 1.5px 1px rgba(255, 255, 255, 0.34) !important;
   color: #f8fafc !important;
   border-radius: 22px !important;
 }
@@ -982,6 +979,70 @@ html.performance-mode .tc-lv2-badge::after {
 
 
 
+/* Lightweight compositor-only keyframes for FeedbackView & MascotGirl (defined globally to prevent Tailwind v4 scoped stripping) */
+@keyframes feedbackOrbitSpin {
+  from { transform: rotate(0deg) translateZ(0); }
+  to { transform: rotate(360deg) translateZ(0); }
+}
+@keyframes feedbackCatFloat {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -6px, 0); }
+}
+@keyframes mascotFloatGpu {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -5px, 0); }
+}
+@keyframes mascotShadowBreath {
+  0%, 100% { transform: scaleX(1) translateZ(0); opacity: 0.92; }
+  50% { transform: scaleX(0.84) translateZ(0); opacity: 0.65; }
+}
+@keyframes mascotStarShimmer {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.95; }
+}
+/* Gemini-style 6-dot progressive orbiting ring for NexusGateView search transition */
+@keyframes tcGeminiOrbit {
+  0% { transform: rotate(0deg) translateZ(0); }
+  100% { transform: rotate(360deg) translateZ(0); }
+}
+@keyframes tcGeminiDotPulse {
+  0%, 100% { transform: scale(0.55) translateZ(0); opacity: 0.32; }
+  45% { transform: scale(1.18) translateZ(0); opacity: 1; }
+}
+
+.feedback-orbital-ring {
+  will-change: transform;
+  animation: feedbackOrbitSpin 26s linear infinite;
+}
+.feedback-cat-float {
+  will-change: transform;
+  animation: feedbackCatFloat 4.4s ease-in-out infinite;
+}
+.mascot-float {
+  will-change: transform;
+  animation: mascotFloatGpu 3.6s ease-in-out infinite;
+}
+.mascot-shadow-breath {
+  will-change: transform, opacity;
+  animation: mascotShadowBreath 3.6s ease-in-out infinite;
+}
+.mascot-star-shimmer {
+  will-change: opacity;
+  animation: mascotStarShimmer 3.2s ease-in-out infinite;
+}
+.tc-gemini-orbit {
+  will-change: transform;
+  animation: tcGeminiOrbit 1.6s cubic-bezier(0.55, 0.08, 0.35, 0.94) infinite;
+}
+.tc-gemini-dot {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  will-change: transform, opacity;
+  animation: tcGeminiDotPulse 0.9s ease-in-out infinite;
+}
+
 /* 性能模式停顿补充 */
 html.performance-mode .animate-twinkle,
 html.performance-mode .animate-pulse-slow,
@@ -994,7 +1055,45 @@ html.performance-mode .animate-ear-twitch,
 html.performance-mode .animate-bell-glow,
 html.performance-mode .animate-tail-sway,
 html.performance-mode .animate-shake,
-html.performance-mode .mascot-float {
+html.performance-mode .feedback-orbital-ring,
+html.performance-mode .feedback-cat-float,
+html.performance-mode .mascot-float,
+html.performance-mode .mascot-shadow-breath,
+html.performance-mode .mascot-star-shimmer,
+html.performance-mode .tc-gemini-orbit,
+html.performance-mode .tc-gemini-dot {
   animation: none !important;
+  animation-play-state: paused !important;
+}
+html.performance-mode .tc-gemini-dot {
+  opacity: 0.85 !important;
+}
+
+/* Pause decorative CSS animations while window is minimized or hidden to tray */
+html.tc-window-paused *,
+html.tc-window-paused *::before,
+html.tc-window-paused *::after {
+  animation-play-state: paused !important;
+}
+
+/* Pause decorative animations when window is unfocused/occluded while keeping progress/loading indicators active */
+html.tc-window-unfocused .animate-spin-slow,
+html.tc-window-unfocused .animate-spin-reverse-medium,
+html.tc-window-unfocused .animate-orbit,
+html.tc-window-unfocused .animate-float-gentle,
+html.tc-window-unfocused .animate-twinkle,
+html.tc-window-unfocused .animate-ear-twitch,
+html.tc-window-unfocused .animate-tail-sway,
+html.tc-window-unfocused .animate-bell-glow,
+html.tc-window-unfocused .feedback-orbital-ring,
+html.tc-window-unfocused .feedback-cat-float,
+html.tc-window-unfocused .vip-flow-line::before,
+html.tc-window-unfocused .tc-lv2-badge::after,
+html.tc-window-unfocused .mascot-float,
+html.tc-window-unfocused .mascot-shadow-breath,
+html.tc-window-unfocused .mascot-star-shimmer,
+html.tc-window-unfocused .animate-pulse,
+html.tc-window-unfocused .animate-ping,
+html.tc-window-unfocused .rgb-glow {
   animation-play-state: paused !important;
 }

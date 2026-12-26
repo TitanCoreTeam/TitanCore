@@ -314,8 +314,8 @@ const openUrl = async (url: string) => {
   } catch {
     try {
       await navigator.clipboard.writeText(url)
-      tcToast(t('shop.externalFailTitle'), t('shop.externalFailDesc'), 'warning')
     } catch { }
+    tcToast(t('shop.externalFailTitle'), t('shop.externalFailDesc'), 'warning')
   }
 }
 </script>

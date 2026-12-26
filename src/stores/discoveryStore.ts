@@ -5,6 +5,7 @@ import { t } from '../i18n'
 
 export const useDiscoveryStore = defineStore('discovery', () => {
   const activeTab = ref('titan_protocol')
+  const loadedTab = ref('titan_protocol')
   const isFetching = ref(false)
   const rawList = shallowRef<any[]>([])
 
@@ -16,6 +17,8 @@ export const useDiscoveryStore = defineStore('discovery', () => {
   let lastFetchedTab = ''
   let lastFetchedTime = 0
   const CACHE_TTL_MS = 1500 // 1.5秒内存防抖风暴锁
+  const TAB_CACHE_TTL_MS = 30000 // 30s per-tab memory cache for instant tab switching
+  const tabCache = new Map<string, { data: any[]; fetchedAt: number }>()
 
   const displayList = computed(() => {
     return rawList.value.map((item) => {
@@ -50,6 +53,7 @@ export const useDiscoveryStore = defineStore('discovery', () => {
   const fetchResources = async (isForceOverride = false): Promise<void> => {
     if (activeTab.value === 'nexus_gate') {
       rawList.value = []
+      loadedTab.value = 'nexus_gate'
       return
     }
 
@@ -78,14 +82,18 @@ export const useDiscoveryStore = defineStore('discovery', () => {
         const res = await window.electron.invoke('sys:get-discovery-list', currentTab)
         // 仅当 Tab 未在异步请求期间被用户切走时才应用数据
         if (activeTab.value === currentTab) {
-          rawList.value = res || []
+          const list = res || []
+          rawList.value = list
+          loadedTab.value = currentTab
           lastFetchedTab = currentTab
           lastFetchedTime = Date.now()
+          tabCache.set(currentTab, { data: list, fetchedAt: lastFetchedTime })
         }
       } catch (err) {
         console.error('[DiscoveryStore] fetchResources error:', err)
         if (activeTab.value === currentTab) {
           rawList.value = []
+          loadedTab.value = currentTab
         }
       } finally {
         isFetching.value = false
@@ -102,12 +110,22 @@ export const useDiscoveryStore = defineStore('discovery', () => {
       lastSyncAt.value = Date.now()
       // 同步完成置 ready 时重置时间戳，确保后续调用能够拿到刚落库的最新数据
       lastFetchedTime = 0
+      tabCache.clear()
     }
   }
 
   const setTab = (tabId: string) => {
     if (activeTab.value === tabId) return
     activeTab.value = tabId
+    const cached = tabCache.get(tabId)
+    if (cached && Date.now() - cached.fetchedAt < TAB_CACHE_TTL_MS) {
+      rawList.value = cached.data
+      loadedTab.value = tabId
+      lastFetchedTab = tabId
+      lastFetchedTime = cached.fetchedAt
+      isFetching.value = false
+      return
+    }
     // 切换 Tab 时强制发起拉取，不受同 Tab 冷却期限制
     fetchResources(true)
   }
@@ -120,6 +138,7 @@ export const useDiscoveryStore = defineStore('discovery', () => {
 
   return {
     activeTab,
+    loadedTab,
     isFetching,
     rawList,
     displayList,

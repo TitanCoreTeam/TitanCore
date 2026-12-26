@@ -20,10 +20,12 @@ export interface TcNativeAddon {
   killProcesses: (imageNames: string[], includeTree?: boolean) => number
   killProcessByPid: (pid: number, expectedImage?: string, includeTree?: boolean) => boolean
   regReadString: (root: RegRoot, subKey: string, valueName: string) => string | null
+  regReadDword?: (root: RegRoot, subKey: string, valueName: string) => number | null
   regQuerySubkeyStrings: (root: RegRoot, subKey: string, valueName: string) => string[]
   regWriteString: (root: RegRoot, subKey: string, valueName: string, value: string) => boolean
   regWriteBinary: (root: RegRoot, subKey: string, valueName: string, data: Buffer) => boolean
   regDeleteValue: (root: RegRoot, subKey: string, valueName: string) => boolean
+  trimWorkingSet?: (pids?: number[]) => number
 }
 
 let cachedNative: TcNativeAddon | null = null
@@ -87,6 +89,18 @@ export class WinNative {
 
   static regReadString(root: RegRoot, subKey: string, valueName = ''): string | null {
     return getNativeModule()?.regReadString(root, subKey, valueName) ?? null
+  }
+
+  static regReadDword(root: RegRoot, subKey: string, valueName: string): number | null {
+    const fn = getNativeModule()?.regReadDword
+    if (typeof fn !== 'function') return null
+    return fn(root, subKey, valueName) ?? null
+  }
+
+  static trimWorkingSet(pids: number[] = []): number {
+    const fn = getNativeModule()?.trimWorkingSet
+    if (typeof fn !== 'function') return 0
+    return fn(pids) ?? 0
   }
 
   static regQuerySubkeyStrings(root: RegRoot, subKey: string, valueName = ''): string[] {

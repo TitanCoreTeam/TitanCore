@@ -17,12 +17,16 @@
              :style="{ top: star.top + '%', left: star.left + '%', width: star.size + 'px', height: star.size + 'px', backgroundColor: currentTheme === 'anime' ? (star.size > 2 ? '#f472b6' : '#38bdf8') : star.color, animationDelay: star.delay + 's' }">
         </div>
         <div 
-          class="absolute top-[-10%] left-[-10%] w-[1000px] h-[1000px] blur-[80px] animate-pulse-slow"
-          :class="currentTheme === 'anime' ? 'bg-[#38bdf8]/10' : 'bg-[#00f3ff]/5'"
+          class="absolute top-[-10%] left-[-10%] w-[1000px] h-[1000px] rounded-full pointer-events-none"
+          :class="currentTheme === 'anime'
+            ? 'bg-[radial-gradient(circle,rgba(56,189,248,0.12)_0%,transparent_65%)]'
+            : 'bg-[radial-gradient(circle,rgba(0,243,255,0.06)_0%,transparent_65%)]'"
         ></div>
         <div 
-          class="absolute bottom-[-10%] right-[-10%] w-[800px] h-[800px] blur-[80px] animate-pulse-slow delay-1000"
-          :class="currentTheme === 'anime' ? 'bg-[#f472b6]/10' : 'bg-[#ff00aa]/5'"
+          class="absolute bottom-[-10%] right-[-10%] w-[800px] h-[800px] rounded-full pointer-events-none"
+          :class="currentTheme === 'anime'
+            ? 'bg-[radial-gradient(circle,rgba(244,114,182,0.12)_0%,transparent_65%)]'
+            : 'bg-[radial-gradient(circle,rgba(255,0,170,0.06)_0%,transparent_65%)]'"
         ></div>
         <div class="grid-bg absolute inset-0" :class="currentTheme === 'anime' ? 'opacity-15' : 'opacity-10'"></div>
     </div>
@@ -59,18 +63,18 @@
 
             <!-- 心愿发送卡片 (1:1 复刻 3.html uplink-form-box) -->
             <div 
-              class="backdrop-blur-xl rounded-3xl p-8 relative group overflow-hidden flex flex-col transition-all duration-500"
+              class="rounded-3xl p-8 relative group overflow-hidden flex flex-col transition-all duration-500"
               :class="currentTheme === 'paper'
                 ? 'bg-[#fffdf7] border border-[#5a4e38]/15 shadow-[0_8px_24px_-10px_rgba(62,54,38,0.12)] text-[#353024]'
                 : currentTheme === 'anime' 
                 ? 'bg-white/95 border-2 border-[#f5a3c7] shadow-[0_12px_28px_rgba(180,150,230,0.22)] text-[#1e192b]' 
                 : (currentTheme === 'minimal'
-                  ? 'bg-[#0b101b]/78 border border-white/15 shadow-[0_16px_40px_rgba(0,0,0,0.6)] text-slate-200'
-                  : 'bg-[#0a0a10]/80 border border-white/10 shadow-2xl border-t-white/20 text-slate-200')"
+                  ? 'bg-[#0b101b]/94 border border-white/15 shadow-[0_16px_36px_rgba(0,0,0,0.62)] text-slate-200'
+                  : 'bg-[#0a0a10]/94 border border-white/10 shadow-2xl border-t-white/20 text-slate-200')"
             >
                 <div 
                   class="absolute top-0 left-0 w-full h-[2px]"
-                  :class="currentTheme === 'paper' ? 'bg-gradient-to-r from-[#a8ba78]/40 via-[#667b48]/70 to-[#d4b77b]/40' : currentTheme === 'anime' ? 'animate-scan bg-gradient-to-r from-transparent via-pink-400 to-transparent' : (currentTheme === 'minimal' ? 'bg-gradient-to-r from-transparent via-[#bae6fd]/50 to-transparent' : 'animate-scan bg-gradient-to-r from-transparent via-primary to-transparent')"
+                  :class="currentTheme === 'paper' ? 'bg-gradient-to-r from-[#a8ba78]/40 via-[#667b48]/70 to-[#d4b77b]/40' : currentTheme === 'anime' ? 'bg-gradient-to-r from-transparent via-pink-400/70 to-transparent' : (currentTheme === 'minimal' ? 'bg-gradient-to-r from-transparent via-[#bae6fd]/50 to-transparent' : 'bg-gradient-to-r from-transparent via-primary/70 to-transparent')"
                 ></div>
 
                 <div class="flex gap-4 mb-6 flex-shrink-0">
@@ -157,14 +161,14 @@
             <div v-if="feedbackStore.latestBroadcast"
                  class="absolute top-0 left-1/2 -translate-x-1/2 w-full max-w-[600px] space-y-2 z-30">
                 <div v-if="feedbackStore.latestBroadcast"
-                     class="max-h-[120px] overflow-y-auto custom-scrollbar px-5 py-3 rounded-2xl border backdrop-blur-md transition-all shadow-lg"
+                     class="max-h-[120px] overflow-y-auto custom-scrollbar px-5 py-3 rounded-2xl border transition-all shadow-lg"
                      :class="currentTheme === 'paper'
                        ? 'bg-[#fffdf7] border-[#5a4e38]/15 text-[#353024] shadow-[0_8px_24px_-10px_rgba(62,54,38,0.12)]'
                        : currentTheme === 'anime'
-                       ? 'bg-white/90 border-pink-200 text-slate-800 shadow-[0_8px_24px_rgba(244,114,182,0.15)]'
+                       ? 'bg-white/95 border-pink-200 text-slate-800 shadow-[0_8px_24px_rgba(244,114,182,0.15)]'
                        : currentTheme === 'minimal'
-                       ? 'bg-[#0b101b]/85 border-white/15 text-slate-200 shadow-[0_0_25px_rgba(0,0,0,0.5)]'
-                       : 'bg-[#0a0a14]/85 border-primary/30 text-slate-200 shadow-[0_0_25px_rgba(0,243,255,0.08)]'">
+                       ? 'bg-[#0b101b]/94 border-white/15 text-slate-200 shadow-[0_12px_28px_rgba(0,0,0,0.5)]'
+                       : 'bg-[#0a0a14]/94 border-primary/30 text-slate-200 shadow-[0_0_24px_rgba(0,243,255,0.08)]'">
                     <div class="flex items-center justify-between gap-3 mb-1">
                         <div class="flex items-center gap-2 font-bold text-xs tracking-wider"
                              :class="currentTheme === 'paper' ? 'text-[#5c7d4c]' : currentTheme === 'anime' ? 'text-pink-600' : currentTheme === 'minimal' ? 'text-[#bae6fd]' : 'text-primary'">
@@ -190,54 +194,69 @@
                 ></div>
             </div>
 
-            <!-- 星环与经典 hajimi 猫动画（100% 保留原始动画，仅接入主题色热切换） -->
-            <div class="relative w-[min(37.5rem,44vw,62vh)] h-[min(37.5rem,44vw,62vh)] aspect-square flex items-center justify-center transition-all duration-1000 mb-10" :class="gateState === 'transmitting' ? 'brightness-125 scale-105' : 'brightness-100 scale-100'">
+            <!-- 星环与经典 hajimi 猫动画（静止态零开销，悬停/交互时动态唤醒） -->
+            <div
+              class="feedback-cat-stage relative w-[min(37.5rem,44vw,62vh)] h-[min(37.5rem,44vw,62vh)] aspect-square flex items-center justify-center transition-all duration-1000 mb-10"
+              :class="[gateState === 'transmitting' ? 'brightness-125 scale-105' : 'brightness-100 scale-100', { 'is-stage-active': gateState === 'transmitting' || catActionState === 'jump' }]"
+            >
                 <div 
-                  class="absolute inset-[6.7%] rounded-full backdrop-blur-md border transition-all duration-500"
+                  class="absolute inset-[6.7%] rounded-full border transition-all duration-500"
                   :class="currentTheme === 'paper'
-                    ? 'bg-gradient-to-tr from-[#fffdf7]/95 via-[#f2dfb4]/35 to-[#eef4e8]/55 border-[#5a4e38]/15 shadow-[0_12px_36px_rgba(62,54,38,0.10)]'
+                    ? 'bg-gradient-to-tr from-[#fffdf7]/95 via-[#f2dfb4]/35 to-[#eef4e8]/55 border-[#5a4e38]/15 shadow-[0_12px_32px_rgba(62,54,38,0.10)]'
                     : currentTheme === 'anime' 
-                    ? 'bg-gradient-to-tr from-white/90 via-pink-50/70 to-white/90 border-pink-200/80 shadow-[0_0_80px_rgba(244,114,182,0.2)]' 
+                    ? 'bg-gradient-to-tr from-white/95 via-pink-50/85 to-white/95 border-pink-200/80 shadow-[0_12px_36px_rgba(244,114,182,0.2)]' 
                     : currentTheme === 'minimal'
-                    ? 'bg-[#0b101b]/60 border-white/10 shadow-[0_0_60px_rgba(0,0,0,0.6)]'
-                    : 'bg-gradient-to-tr from-[#0a0a15]/80 via-[#15152a]/50 to-[#0a0a15]/80 border-white/5 shadow-[0_0_100px_rgba(0,243,255,0.05)]'"
+                    ? 'bg-[#0b101b]/88 border-white/10 shadow-[0_12px_36px_rgba(0,0,0,0.6)]'
+                    : 'bg-gradient-to-tr from-[#0a0a15]/92 via-[#15152a]/82 to-[#0a0a15]/92 border-white/5 shadow-[0_12px_36px_rgba(0,243,255,0.08)]'"
                 ></div>
+                <!-- Static outer precision instrument frame (0 animation cost) -->
                 <div class="absolute inset-0 z-10 pointer-events-none">
                     <svg class="w-full h-full" viewBox="0 0 400 400">
                         <defs>
-                          <linearGradient id="haloGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-                            <stop offset="0%" :stop-color="currentTheme === 'paper' ? '#a6c0b3' : currentTheme === 'anime' ? '#38bdf8' : currentTheme === 'minimal' ? '#94a3b8' : '#00f3ff'" stop-opacity="0" />
-                            <stop offset="50%" :stop-color="currentTheme === 'paper' ? '#d4b77b' : currentTheme === 'anime' ? '#f472b6' : currentTheme === 'minimal' ? '#bae6fd' : '#00f3ff'" stop-opacity="0.8"/>
-                            <stop offset="100%" :stop-color="currentTheme === 'paper' ? '#667b48' : currentTheme === 'anime' ? '#ec4899' : currentTheme === 'minimal' ? '#ffffff' : '#ffffff'" stop-opacity="1"/>
-                          </linearGradient>
                           <linearGradient id="catFace" x1="50%" y1="0%" x2="50%" y2="100%">
                             <stop offset="0%" :stop-color="currentTheme === 'paper' ? '#fffdf7' : '#ffffff'" />
                             <stop offset="100%" :stop-color="currentTheme === 'paper' ? '#f5ead4' : currentTheme === 'anime' ? '#fff0f6' : '#e0f5ff'" />
                           </linearGradient>
                         </defs>
-                        <g class="animate-spin-slow origin-center opacity-30"><circle cx="200" cy="200" r="190" fill="none" :stroke="currentTheme === 'paper' ? '#8c764c' : '#fff'" stroke-width="0.5" stroke-dasharray="1 10"/><path d="M 200 10 L 200 30 M 200 370 L 200 390 M 10 200 L 30 200 M 370 200 L 390 200" :stroke="currentTheme === 'paper' ? '#667b48' : currentTheme === 'anime' ? '#f472b6' : currentTheme === 'minimal' ? '#bae6fd' : '#00f3ff'" stroke-width="2"/></g>
-                        <g class="animate-spin-reverse-medium origin-center"><circle cx="200" cy="200" r="160" fill="none" stroke="url(#haloGradient)" stroke-width="2" stroke-dasharray="80 200" stroke-linecap="round" /></g>
-                        <g class="animate-orbit origin-center"><circle cx="200" cy="40" r="4" :fill="currentTheme === 'paper' ? '#d4a147' : '#fff'" /><circle cx="200" cy="360" r="3" :fill="currentTheme === 'paper' ? '#667b48' : currentTheme === 'anime' ? '#f472b6' : currentTheme === 'minimal' ? '#bae6fd' : '#00f3ff'" opacity="0.8"/></g>
+                        <g class="opacity-35">
+                            <circle cx="200" cy="200" r="190" fill="none" :stroke="currentTheme === 'paper' ? '#8c764c' : '#fff'" stroke-width="0.6" stroke-dasharray="1 10"/>
+                            <circle cx="200" cy="200" r="160" fill="none" :stroke="currentTheme === 'paper' ? '#8c764c' : currentTheme === 'anime' ? '#f472b6' : currentTheme === 'minimal' ? '#bae6fd' : '#00f3ff'" stroke-width="0.7" opacity="0.28"/>
+                        </g>
                     </svg>
                 </div>
 
+                <!-- Single lightweight GPU-composited dual-arc orbital ring + 2 satellite dots -->
+                <div
+                  class="feedback-orbital-ring absolute inset-[10%] z-10 rounded-full border-2 border-transparent pointer-events-none"
+                  :style="{
+                    borderTopColor: currentTheme === 'paper' ? '#667b48' : currentTheme === 'anime' ? '#f472b6' : currentTheme === 'minimal' ? '#bae6fd' : '#00f3ff',
+                    borderBottomColor: currentTheme === 'paper' ? '#d4a147' : currentTheme === 'anime' ? '#38bdf8' : currentTheme === 'minimal' ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.85)'
+                  }"
+                >
+                    <span
+                      class="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full"
+                      :style="{ background: currentTheme === 'paper' ? '#667b48' : currentTheme === 'anime' ? '#f472b6' : currentTheme === 'minimal' ? '#bae6fd' : '#00f3ff' }"
+                    ></span>
+                    <span
+                      class="absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2 w-2 h-2 rounded-full"
+                      :style="{ background: currentTheme === 'paper' ? '#d4a147' : currentTheme === 'anime' ? '#38bdf8' : '#ffffff', opacity: 0.9 }"
+                    ></span>
+                </div>
+
                 <div class="absolute inset-[21.7%] rounded-full flex items-center justify-center z-20">
-                     <div 
-                       class="absolute inset-[-10px] rounded-full blur-xl z-0 pointer-events-none transition-colors duration-500"
-                       :class="currentTheme === 'paper' ? 'bg-[#f2dfb4]/35' : currentTheme === 'anime' ? 'bg-pink-300/30' : currentTheme === 'minimal' ? 'bg-sky-400/15' : 'bg-primary/20'"
-                     ></div>
-                     <div 
-                       class="absolute inset-0 rounded-full blur-xl z-10 transition-colors duration-500"
-                       :class="currentTheme === 'paper' ? 'bg-[#fffdf7]/80' : currentTheme === 'anime' ? 'bg-white/60' : 'bg-[#000000]/60'"
-                     ></div>
-                     <div 
-                       class="absolute bottom-[40px] w-[120px] h-[20px] blur-lg rounded-[100%] animate-pulse z-10 transition-colors duration-500"
-                       :class="currentTheme === 'paper' ? 'bg-[#667b48]/18' : currentTheme === 'anime' ? 'bg-pink-400/30' : currentTheme === 'minimal' ? 'bg-sky-400/15' : 'bg-primary/20'"
+                     <div
+                       class="absolute inset-[-10px] rounded-full z-0 pointer-events-none transition-colors duration-500"
+                       :style="currentTheme === 'paper'
+                         ? 'background: radial-gradient(circle, rgba(242,223,180,0.42) 0%, transparent 70%);'
+                         : currentTheme === 'anime'
+                         ? 'background: radial-gradient(circle, rgba(249,168,212,0.34) 0%, transparent 70%);'
+                         : currentTheme === 'minimal'
+                         ? 'background: radial-gradient(circle, rgba(56,189,248,0.18) 0%, transparent 70%);'
+                         : 'background: radial-gradient(circle, rgba(0,243,255,0.2) 0%, transparent 70%);'"
                      ></div>
 
-                    <div class="relative w-[94%] h-[94%] cursor-pointer group z-30" @click="triggerCatAction">
-                        <div class="absolute inset-0 bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity duration-700 rounded-full blur-2xl z-20 pointer-events-none"></div>
-                        <svg viewBox="0 0 300 300" class="w-full h-full transition-transform duration-500 z-30 relative" :class="[gateState === 'transmitting' ? 'scale-110 animate-shake' : 'scale-100', catActionState === 'jump' ? 'animate-bounce-happy' : 'animate-float-gentle']">
+                    <div class="feedback-cat-float relative w-[94%] h-[94%] cursor-pointer group z-30" @click="triggerCatAction">
+                        <svg viewBox="0 0 300 300" class="w-full h-full transition-transform duration-500 z-30 relative" :class="[gateState === 'transmitting' ? 'scale-110 animate-shake' : 'scale-100', catActionState === 'jump' ? 'animate-bounce-happy' : '']">
                             <!-- 环绕四角星芒 -->
                             <g v-if="currentTheme === 'anime' || currentTheme === 'paper'" class="transition-opacity duration-500">
                                 <path d="M 40 70 L 45 84 L 59 90 L 45 96 L 40 110 L 35 96 L 21 90 L 35 84 Z" :fill="currentTheme === 'paper' ? '#d4a147' : '#ff85b3'" />
@@ -245,7 +264,7 @@
                             </g>
 
                             <!-- 右侧招手猫爪/尾巴 -->
-                            <g class="animate-tail-sway origin-bottom-left" :style="currentTheme === 'paper' ? 'filter: drop-shadow(0 4px 10px rgba(62, 54, 38, 0.16))' : currentTheme === 'anime' ? 'filter: drop-shadow(0 4px 10px rgba(194, 115, 133, 0.28))' : ''">
+                            <g class="animate-tail-sway origin-bottom-left">
                               <path d="M 210 220 Q 250 200 240 140" fill="none" :stroke="currentTheme === 'paper' ? '#5a4e38' : currentTheme === 'anime' ? '#d6336c' : '#e0f5ff'" :stroke-width="currentTheme === 'anime' || currentTheme === 'paper' ? 24 : 18" stroke-linecap="round" />
                               <path v-if="currentTheme === 'anime' || currentTheme === 'paper'" d="M 210 220 Q 250 200 240 140" fill="none" :stroke="currentTheme === 'paper' ? '#f5ead4' : '#ff9ec7'" stroke-width="18" stroke-linecap="round" />
                               <path v-if="currentTheme === 'anime' || currentTheme === 'paper'" d="M 210 220 Q 250 200 240 140" fill="none" :stroke="currentTheme === 'paper' ? '#fffdf7' : '#fff0f6'" stroke-width="8" stroke-linecap="round" />
@@ -294,9 +313,6 @@
                                 </g>
                                 <path d="M -12 25 Q -6 32 0 25 Q 6 32 12 25" fill="none" :stroke="currentTheme === 'paper' ? '#353024' : currentTheme === 'anime' ? '#321d47' : '#1a1a2e'" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
                             </g>
-                            <g transform="translate(150, 30)" class="animate-float-gentle" style="animation-delay: -1.5s">
-                                <circle cx="0" cy="0" r="2" :fill="currentTheme === 'paper' ? '#667b48' : currentTheme === 'anime' ? '#f472b6' : currentTheme === 'minimal' ? '#ffffff' : '#00f3ff'" :class="currentTheme === 'paper' ? '' : 'animate-ping'" />
-                            </g>
                         </svg>
                     </div>
                 </div>
@@ -305,19 +321,19 @@
             <div class="absolute z-20 bottom-4 right-4">
                 <button 
                   @click="openHistoryModal" 
-                  class="relative group flex items-center gap-4 px-6 py-3 rounded-full transition-all shadow-lg backdrop-blur-md cursor-pointer"
+                  class="relative group flex items-center gap-4 px-6 py-3 rounded-full transition-all shadow-lg cursor-pointer"
                   :class="currentTheme === 'paper'
-                    ? 'bg-[#fffdf7]/95 border border-[#5a4e38]/15 hover:border-[#667b48]/50 hover:bg-[#fffdf7] text-[#353024]'
+                    ? 'bg-[#fffdf7]/96 border border-[#5a4e38]/15 hover:border-[#667b48]/50 hover:bg-[#fffdf7] text-[#353024]'
                     : currentTheme === 'anime' 
-                    ? 'bg-white/90 border border-pink-200/90 hover:border-pink-400 hover:bg-white text-slate-800' 
+                    ? 'bg-white/95 border border-pink-200/90 hover:border-pink-400 hover:bg-white text-slate-800' 
                     : currentTheme === 'minimal'
-                    ? 'bg-[#0b101b]/85 border border-white/18 hover:border-white/40 hover:bg-white/10 text-white shadow-[0_8px_30px_rgba(0,0,0,0.6)]'
-                    : 'bg-[#0a0a10]/90 border border-white/10 hover:border-primary/50 hover:bg-white/5 text-white'"
+                    ? 'bg-[#0b101b]/94 border border-white/18 hover:border-white/40 hover:bg-white/12 text-white shadow-[0_8px_24px_rgba(0,0,0,0.6)]'
+                    : 'bg-[#0a0a10]/94 border border-white/10 hover:border-primary/50 hover:bg-white/5 text-white'"
                 >
                     <span
                       v-if="hasUnreadInbox"
                       class="absolute top-1.5 right-2 w-2.5 h-2.5 rounded-full z-20"
-                      :class="currentTheme === 'paper' ? 'bg-[#ba5243]' : currentTheme === 'minimal' ? 'bg-sky-400 animate-ping' : currentTheme === 'anime' ? 'bg-pink-500 animate-ping' : 'bg-emerald-400 animate-ping'"
+                      :class="currentTheme === 'paper' ? 'bg-[#ba5243]' : currentTheme === 'minimal' ? 'bg-sky-400 shadow-[0_0_8px_#38bdf8]' : currentTheme === 'anime' ? 'bg-pink-500 shadow-[0_0_8px_#ec4899]' : 'bg-emerald-400 shadow-[0_0_8px_#34d399]'"
                     ></span>
                     <div class="flex flex-col items-end">
                         
@@ -327,7 +343,6 @@
                       class="w-10 h-10 rounded-full flex items-center justify-center group-hover:scale-110 transition-transform relative overflow-hidden"
                       :class="currentTheme === 'paper' ? 'bg-[#eef4e8] border border-[#c7d8b8] text-[#5c7d4c]' : currentTheme === 'anime' ? 'bg-pink-100 border border-pink-300 text-pink-500' : currentTheme === 'minimal' ? 'bg-white/10 border border-white/25 text-white' : 'bg-primary/10 border border-primary/30 text-primary'"
                     >
-                        <div v-if="currentTheme !== 'paper' && currentTheme !== 'minimal'" class="absolute inset-0 animate-ping opacity-20" :class="currentTheme === 'anime' ? 'bg-pink-400' : 'bg-primary'"></div>
                         <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path></svg>
                     </div>
                 </button>
@@ -336,15 +351,15 @@
     </div>
 
     <Teleport to="body">
-    <div v-if="showHistoryModal || selectedLog || selectedSystemChannel" class="fixed inset-0 z-[999] flex items-center justify-center animate-fade-in p-8" :class="currentTheme === 'paper' ? 'bg-[#353024]/30 backdrop-blur-xl' : currentTheme === 'anime' ? 'bg-slate-900/30 backdrop-blur-xl' : currentTheme === 'minimal' ? 'bg-[#02050b]/85 backdrop-blur-2xl' : 'bg-black/95 backdrop-blur-2xl'" @click="closeModal">
+    <div v-if="showHistoryModal || selectedLog || selectedSystemChannel" class="fixed inset-0 z-[999] flex items-center justify-center animate-fade-in p-8" :class="currentTheme === 'paper' ? 'bg-[#353024]/38' : currentTheme === 'anime' ? 'bg-slate-900/42' : currentTheme === 'minimal' ? 'bg-[#02050b]/88' : 'bg-black/95'" @click="closeModal">
         <div class="w-full max-w-[1200px] h-[86vh] rounded-3xl flex overflow-hidden relative transition-all duration-500 shadow-2xl"
              :class="currentTheme === 'paper'
                ? 'bg-[#fffdf7] border border-[#5a4e38]/15 shadow-[0_24px_60px_-14px_rgba(62,54,38,0.22)] text-[#353024]'
                : currentTheme === 'anime' 
                ? 'bg-white/95 border border-pink-200/90 shadow-[0_20px_60px_rgba(244,114,182,0.2)] text-slate-800' 
                : currentTheme === 'minimal'
-               ? 'bg-[#0b101b]/95 border border-white/18 shadow-[0_30px_90px_rgba(0,0,0,0.9)] border-t-white/30 text-white'
-               : 'bg-[#0a0a0a] border border-white/10 shadow-[0_0_100px_rgba(0,0,0,0.8)] border-t-white/20 text-white'"
+               ? 'bg-[#0b101b]/96 border border-white/18 shadow-[0_16px_36px_rgba(0,0,0,0.85)] border-t-white/30 text-white'
+               : 'bg-[#0a0a0a] border border-white/10 shadow-[0_16px_36px_rgba(0,0,0,0.8)] border-t-white/20 text-white'"
              @click.stop>
 
             <button @click="closeModal" class="absolute top-6 right-6 z-50 w-10 h-10 flex items-center justify-center rounded-full transition-all border cursor-pointer"
@@ -423,10 +438,10 @@
                  :class="currentTheme === 'paper' ? 'bg-[#fffdf7]' : currentTheme === 'anime' ? 'bg-[#faf8fd]' : currentTheme === 'minimal' ? 'bg-[#060911]/70' : 'bg-black/40'">
                 <div v-if="currentTheme !== 'paper' && currentTheme !== 'minimal'" class="absolute inset-0 grid-bg opacity-5 pointer-events-none"></div>
 
-                <div class="px-10 pr-20 py-6 border-b flex justify-between items-center backdrop-blur-sm relative z-10 shrink-0"
-                     :class="currentTheme === 'paper' ? 'border-[#5a4e38]/12 bg-[#f6f0e1]/65' : currentTheme === 'anime' ? 'border-pink-100 bg-white/70' : currentTheme === 'minimal' ? 'border-white/10 bg-[#0e1526]/50' : 'border-white/10 bg-white/2'">
+                <div class="px-10 pr-20 py-6 border-b flex justify-between items-center relative z-10 shrink-0"
+                     :class="currentTheme === 'paper' ? 'border-[#5a4e38]/12 bg-[#f6f0e1]/80' : currentTheme === 'anime' ? 'border-pink-100 bg-white/88' : currentTheme === 'minimal' ? 'border-white/10 bg-[#0e1526]/85' : 'border-white/10 bg-white/2'">
                     <div class="flex items-center gap-3">
-                        <span class="w-2.5 h-2.5 rounded-full" :class="currentTheme === 'paper' ? 'bg-[#5c7d4c]' : currentTheme === 'anime' ? 'bg-pink-500 animate-ping' : currentTheme === 'minimal' ? 'bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.8)]' : 'bg-primary animate-ping'"></span>
+                        <span class="w-2.5 h-2.5 rounded-full" :class="currentTheme === 'paper' ? 'bg-[#5c7d4c]' : currentTheme === 'anime' ? 'bg-pink-500 shadow-[0_0_6px_#ec4899]' : currentTheme === 'minimal' ? 'bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.8)]' : 'bg-primary shadow-[0_0_6px_#00f3ff]'"></span>
                         <span class="font-code tracking-[0.2em] text-base font-bold uppercase" :class="currentTheme === 'paper' ? 'text-[#353024]' : currentTheme === 'anime' ? 'text-slate-800' : 'text-white'">
                             {{ selectedSystemChannel === 'price_alerts' ? t('feedback.priceAlertsTitle', { count: feedbackStore.priceAlerts.length }) : t('feedback.uplinkChannel') }}
                         </span>
@@ -616,6 +631,7 @@ let expressionTimer: number;
 
 function startExpressionLoop() {
     expressionTimer = window.setInterval(() => {
+        if (document.hidden || !document.hasFocus()) return;
         if (gateState.value === 'transmitting' || isDestroyed) return;
         const rand = Math.random();
         if (rand > 0.6) {
@@ -881,8 +897,8 @@ onUnmounted(() => {
 @keyframes floatGentle { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
 @keyframes bounceHappy { 0%, 100% { transform: translateY(0) scale(1); } 30% { transform: translateY(-20px) scale(1.05); } 50% { transform: translateY(-15px) scale(1.05); } 80% { transform: translateY(0) scale(0.95); } }
 @keyframes earTwitch { 0%, 90%, 100% { transform: rotate(0deg); } 92% { transform: rotate(-4deg); } 94% { transform: rotate(4deg); } 96% { transform: rotate(-4deg); } }
-@keyframes bellGlow { 0%, 100% { opacity: 0.6; fill: #00f3ff; } 50% { opacity: 1; fill: #fff; } }
-@keyframes bellGlowPaper { 0%, 100% { opacity: 0.85; fill: #d4a147; } 50% { opacity: 1; fill: #e9c87b; } }
+@keyframes bellGlow { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+@keyframes bellGlowPaper { 0%, 100% { opacity: 0.65; } 50% { opacity: 1; } }
 @keyframes tailSway { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(10deg); } }
 @keyframes shake { 0%, 100% { transform: translate(0, 0) scale(1.1); } 25% { transform: translate(-2px, 2px) scale(1.1); } 75% { transform: translate(2px, -2px) scale(1.1); } }
 @keyframes fadeIn { from { opacity: 0; transform: scale(0.98); } to { opacity: 1; transform: scale(1); } }
@@ -905,4 +921,20 @@ onUnmounted(() => {
 .animate-fade-in { animation: fadeIn 0.8s ease-out forwards; }
 .animate-slide-in-up { animation: slideInUp 1s ease-out forwards; }
 .animate-slide-in-left { animation: slideInLeft 1.6s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+
+/* Pause micro-animations (ear/tail/bell) at rest; run on hover or active interaction.
+   The single CSS orbital ring (.feedback-orbital-ring) and breathing float (.feedback-cat-float) run smoothly at rest. */
+.feedback-cat-stage .animate-ear-twitch,
+.feedback-cat-stage .animate-tail-sway,
+.feedback-cat-stage .animate-bell-glow {
+  animation-play-state: paused;
+}
+:global(html:not(.performance-mode):not(.tc-window-paused):not(.tc-window-unfocused)) .feedback-cat-stage:hover .animate-ear-twitch,
+:global(html:not(.performance-mode):not(.tc-window-paused):not(.tc-window-unfocused)) .feedback-cat-stage:hover .animate-tail-sway,
+:global(html:not(.performance-mode):not(.tc-window-paused):not(.tc-window-unfocused)) .feedback-cat-stage:hover .animate-bell-glow,
+:global(html:not(.performance-mode):not(.tc-window-paused):not(.tc-window-unfocused)) .feedback-cat-stage.is-stage-active .animate-ear-twitch,
+:global(html:not(.performance-mode):not(.tc-window-paused):not(.tc-window-unfocused)) .feedback-cat-stage.is-stage-active .animate-tail-sway,
+:global(html:not(.performance-mode):not(.tc-window-paused):not(.tc-window-unfocused)) .feedback-cat-stage.is-stage-active .animate-bell-glow {
+  animation-play-state: running;
+}
 </style>

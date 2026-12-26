@@ -9,10 +9,9 @@ export class ResourceService {
     const base = (
       Db.get<any>('app_seed_config')?.serverUrl ||
       Db.get<any>('app_settings')?.serverUrl ||
-      process.env.TITAN_NODE_2 ||
-      ''
+      process.env.TITAN_NODE_2 || ''
     ).replace(/\/+$/, '')
-    return base ? `${base}/titan/cover_gateway.php?id=${appId}` : ''
+    return `${base}/titan/cover_gateway.php?id=${appId}`
   }
 
   static getDiscoveryList(tabId: string): any[] {

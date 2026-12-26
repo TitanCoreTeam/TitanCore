@@ -124,7 +124,6 @@ const handleClick = () => {
     border-color 0.22s cubic-bezier(0.16, 1, 0.3, 1),
     box-shadow 0.22s cubic-bezier(0.16, 1, 0.3, 1),
     transform 0.1s ease;
-  backdrop-filter: blur(8px);
 }
 
 /* 顶部微弱玻璃高光带 */
@@ -297,9 +296,8 @@ const handleClick = () => {
 .titan-launch-btn.theme-minimal {
   /* 常规/未悬停状态 (idle) - 深空半透钛银玻璃 */
   border-radius: 9999px;
-  background: linear-gradient(165deg, rgba(255, 255, 255, 0.12) 0%, rgba(15, 23, 42, 0.78) 100%);
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.14) 0%, rgba(15, 23, 42, 0.92) 100%);
   border: 1px solid rgba(255, 255, 255, 0.22);
-  backdrop-filter: blur(20px) saturate(180%);
   box-shadow: 
     inset 0 1px 0.5px rgba(255, 255, 255, 0.38),
     0 6px 18px rgba(0, 0, 0, 0.55);

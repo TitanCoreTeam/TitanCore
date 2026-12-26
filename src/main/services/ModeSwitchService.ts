@@ -13,6 +13,7 @@ import { CloudSaveService } from './CloudSaveService'
 import { WinNative } from '../utils/winNative'
 import { TitanProtocol } from './TitanProtocol'
 import { EngineService } from './EngineService'
+import { SteamLaunchService } from './SteamLaunchService'
 import { resolve7zExePath } from '../utils/resolve7z'
 import {
   getCleanupPlan,
@@ -291,7 +292,7 @@ export class ModeSwitchService {
 
   // TC: 按需环境修复（先体检定位具体故障项：仅涉及核心件/看门狗/冲突/Lua 迁移时才关闭 Steam 重铺文件；CR/TOML/节点只做轻量修复并如实返回成败）
   static async repairEnvironment(): Promise<{ success: boolean; error?: string }> {
-    if (this.busy || TitanProtocol.hasActiveDeployment()) {
+    if (this.busy || TitanProtocol.hasActiveDeployment() || SteamLaunchService.isBusy()) {
       return { success: false, error: 'BUSY_DEPLOYING' }
     }
 
@@ -354,10 +355,14 @@ export class ModeSwitchService {
             await this.retryOp(() => fs.rmSync(legacyOst, { recursive: true, force: true })).catch(() => {})
           }
         } else {
-          // 经典模式：若 TC\ost\config\lua 存在 lua 文件，顺手合并补回 Steam\config\lua
+          // 经典模式：若 TC\ost\config\lua 存在 lua 文件，合并补回 Steam\config\lua 并校验后对称清理，防止已卸载游戏复活
           if (fs.existsSync(pureLua)) {
             fs.mkdirSync(steamLua, { recursive: true })
             await this.copyDir(pureLua, steamLua).catch(() => {})
+            const srcFiles = fs.readdirSync(pureLua).filter(f => f.toLowerCase().endsWith('.lua'))
+            if (srcFiles.every(f => fs.existsSync(path.join(steamLua, f)))) {
+              await this.retryOp(() => fs.rmSync(pureLua, { recursive: true, force: true })).catch(() => {})
+            }
           }
         }
 
@@ -629,7 +634,7 @@ export class ModeSwitchService {
   static async switchMode(target: OstMode): Promise<{ success: boolean; mode: OstMode; error?: string }> {
     const current = this.getMode()
     if (current === target) return { success: true, mode: target }
-    if (this.busy) return { success: false, mode: current, error: 'BUSY' }
+    if (this.busy || SteamLaunchService.isBusy()) return { success: false, mode: current, error: 'BUSY' }
     if (TitanProtocol.hasActiveDeployment()) return { success: false, mode: current, error: 'DEPLOY_IN_PROGRESS' }
 
     this.busy = true
@@ -709,13 +714,11 @@ export class ModeSwitchService {
           // 增量合并拷贝：严禁先 rmSync 清空 dstLua，防止源目录为空或部分缺失时把目标端存量 lua 抹空
           await this.copyDir(srcLua, dstLua)
 
-          // 仅当切换到纯净模式、且校验源端所有 lua 文件均已完好落入目标端后，才清理 Steam 根目录残留
-          if (target === 'pure') {
-            const srcFiles = fs.readdirSync(srcLua).filter(f => f.toLowerCase().endsWith('.lua'))
-            const allCopied = srcFiles.every(f => fs.existsSync(path.join(dstLua, f)))
-            if (allCopied) {
-              await this.retryOp(() => fs.rmSync(srcLua, { recursive: true, force: true }))
-            }
+          // 校验源端所有 lua 文件均已完好落入目标端后，双向对称清理源端残留，确保唯一活根真理源
+          const srcFiles = fs.readdirSync(srcLua).filter(f => f.toLowerCase().endsWith('.lua'))
+          const allCopied = srcFiles.every(f => fs.existsSync(path.join(dstLua, f)))
+          if (allCopied) {
+            await this.retryOp(() => fs.rmSync(srcLua, { recursive: true, force: true }))
           }
         }
 
@@ -728,9 +731,7 @@ export class ModeSwitchService {
         const srcOstDir = path.join(sourceRoot, 'opensteamtool')
         if (fs.existsSync(srcOstDir)) {
           await this.copyDir(srcOstDir, path.join(destRoot, 'opensteamtool'))
-          if (target === 'pure') {
-            await this.retryOp(() => fs.rmSync(srcOstDir, { recursive: true, force: true }))
-          }
+          await this.retryOp(() => fs.rmSync(srcOstDir, { recursive: true, force: true }))
         }
       } catch (e: any) {
         Db.set(this.MODE_KEY, current)

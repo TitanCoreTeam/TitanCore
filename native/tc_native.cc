@@ -571,6 +571,68 @@ Napi::Value RegDeleteValueExport(const Napi::CallbackInfo& info) {
   return Napi::Boolean::New(env, rc == ERROR_SUCCESS || rc == ERROR_FILE_NOT_FOUND);
 }
 
+// regReadDword(root: string, subKey: string, valueName: string): number | null
+Napi::Value RegReadDword(const Napi::CallbackInfo& info) {
+  Napi::Env env = info.Env();
+  if (info.Length() < 3 || !info[0].IsString() || !info[1].IsString() || !info[2].IsString()) {
+    return env.Null();
+  }
+  HKEY hRoot = ParseRootKey(info[0].As<Napi::String>().Utf8Value());
+  if (!hRoot) return env.Null();
+  std::wstring subKey = Widen(info[1].As<Napi::String>().Utf8Value());
+  std::wstring valueName = Widen(info[2].As<Napi::String>().Utf8Value());
+
+  HKEY hKey = nullptr;
+  if (RegOpenKeyExW(hRoot, subKey.c_str(), 0, KEY_READ, &hKey) != ERROR_SUCCESS) {
+    return env.Null();
+  }
+  DWORD val = 0;
+  DWORD type = 0;
+  DWORD size = sizeof(DWORD);
+  LONG rc = RegQueryValueExW(hKey, valueName.empty() ? nullptr : valueName.c_str(), nullptr, &type,
+                             reinterpret_cast<LPBYTE>(&val), &size);
+  RegCloseKey(hKey);
+  if (rc != ERROR_SUCCESS || type != REG_DWORD) return env.Null();
+  return Napi::Number::New(env, static_cast<uint32_t>(val));
+}
+
+// trimWorkingSet(pids?: number[]): number
+// Trims the current process plus any supplied child PIDs (Renderer/GPU/Utility from app.getAppMetrics()).
+Napi::Value TrimWorkingSet(const Napi::CallbackInfo& info) {
+  Napi::Env env = info.Env();
+  uint32_t trimmed = 0;
+
+  if (SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1))) {
+    trimmed++;
+  }
+
+  if (info.Length() >= 1 && info[0].IsArray()) {
+    Napi::Array arr = info[0].As<Napi::Array>();
+    const DWORD selfPid = GetCurrentProcessId();
+    std::unordered_set<DWORD> seen;
+    seen.insert(selfPid);
+
+    const uint32_t len = arr.Length();
+    for (uint32_t i = 0; i < len; i++) {
+      Napi::Value item = arr.Get(i);
+      if (!item.IsNumber()) continue;
+      int64_t rawPid = item.As<Napi::Number>().Int64Value();
+      if (rawPid <= 0 || rawPid > 0xFFFFFFFFLL) continue;
+      DWORD pid = static_cast<DWORD>(rawPid);
+      if (!seen.insert(pid).second) continue;
+
+      HANDLE hProc = OpenProcess(PROCESS_SET_QUOTA | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+      if (!hProc) continue;
+      if (SetProcessWorkingSetSize(hProc, static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1))) {
+        trimmed++;
+      }
+      CloseHandle(hProc);
+    }
+  }
+
+  return Napi::Number::New(env, trimmed);
+}
+
 Napi::Object Init(Napi::Env env, Napi::Object exports) {
   exports.Set("launchSuspended", Napi::Function::New(env, LaunchSuspended));
   exports.Set("broadcastSettingChange", Napi::Function::New(env, BroadcastSettingChange));
@@ -578,10 +640,12 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
   exports.Set("killProcesses", Napi::Function::New(env, KillProcesses));
   exports.Set("killProcessByPid", Napi::Function::New(env, KillProcessByPid));
   exports.Set("regReadString", Napi::Function::New(env, RegReadString));
+  exports.Set("regReadDword", Napi::Function::New(env, RegReadDword));
   exports.Set("regQuerySubkeyStrings", Napi::Function::New(env, RegQuerySubkeyStrings));
   exports.Set("regWriteString", Napi::Function::New(env, RegWriteString));
   exports.Set("regWriteBinary", Napi::Function::New(env, RegWriteBinary));
   exports.Set("regDeleteValue", Napi::Function::New(env, RegDeleteValueExport));
+  exports.Set("trimWorkingSet", Napi::Function::New(env, TrimWorkingSet));
   return exports;
 }
 

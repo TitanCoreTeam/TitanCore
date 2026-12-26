@@ -116,8 +116,9 @@ export class SearchService {
           title: gRes.name,
           type: 'titan_protocol',
           cover: gRes.cover_url,
-          tags: `GATEWAY,${gRes.source}`,
+          tags: '',
           stock: gRes.stock || 'hit',
+          app_type: gRes.app_type,
           cn_support: typeof gRes.cn_support === 'number' ? gRes.cn_support : undefined,
           review_pct: typeof gRes.review_pct === 'number' ? gRes.review_pct : undefined,
           _isCloud: true,
@@ -131,17 +132,26 @@ export class SearchService {
     }
 
     // 【Fix】去重：同一 AppID 的 titan_protocol，优先保留本地 protocol，并补上 app_id
+    const getProtocolAppId = (item: any): string => {
+      if (item.app_id) return String(item.app_id).trim()
+      if (item.target_id && /^\d+$/.test(String(item.target_id).trim())) return String(item.target_id).trim()
+      if (item.meta_json) {
+        try {
+          const meta = JSON.parse(item.meta_json)
+          if (meta?.target_id) return String(meta.target_id).trim()
+        } catch {}
+      }
+      if (typeof item.id === 'string' && item.id.startsWith('steam_gate_')) {
+        return item.id.replace('steam_gate_', '').trim()
+      }
+      return ''
+    }
+
     const protocolMap = new Map<string, any>()
     for (const item of aggregated) {
       if (item.type !== 'titan_protocol') continue
 
-      let appId = item.app_id || ''
-      if (!appId && item.meta_json) {
-        try {
-          const meta = JSON.parse(item.meta_json)
-          appId = meta.target_id || ''
-        } catch {}
-      }
+      const appId = getProtocolAppId(item)
       if (!appId) continue
 
       const existing = protocolMap.get(appId)
@@ -156,13 +166,7 @@ export class SearchService {
     aggregated = aggregated.filter(item => {
       if (item.type !== 'titan_protocol') return true
 
-      let appId = item.app_id || ''
-      if (!appId && item.meta_json) {
-        try {
-          const meta = JSON.parse(item.meta_json)
-          appId = meta.target_id || ''
-        } catch {}
-      }
+      const appId = getProtocolAppId(item)
       if (!appId) return true
 
       const kept = protocolMap.get(appId)
@@ -171,13 +175,11 @@ export class SearchService {
 
     // 【Fix】给保留的本地 protocol 补上 app_id（红黄牌依赖这个字段）
     for (const item of aggregated) {
-      if (item.type === 'titan_protocol' && !item.app_id && item.meta_json) {
-        try {
-          const meta = JSON.parse(item.meta_json)
-          if (meta.target_id) {
-            item.app_id = String(meta.target_id)
-          }
-        } catch {}
+      if (item.type === 'titan_protocol' && !item.app_id) {
+        const resolved = getProtocolAppId(item)
+        if (resolved) {
+          item.app_id = resolved
+        }
       }
     }
 

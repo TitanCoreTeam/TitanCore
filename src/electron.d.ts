@@ -52,10 +52,10 @@ interface Window {
     cloudsave: {
       scanAccounts: () => Promise<any>
       scanSaves: (accountId: string) => Promise<any>
-      upload: (accountId: string, appId: string, gameName: string) => Promise<any>
-      download: (accountId: string, appId: string) => Promise<any>
-      manualPack: (accountId: string, appId: string) => Promise<any>
-      manualRestore: (accountId: string, appId: string) => Promise<any>
+      upload: (accountId: string, appId: string, gameName: string, saveSource?: string) => Promise<any>
+      download: (accountId: string, appId: string, saveSource?: string) => Promise<any>
+      manualPack: (accountId: string, appId: string, saveSource?: string) => Promise<any>
+      manualRestore: (accountId: string, appId: string, saveSource?: string) => Promise<any>
       deleteSave: (appId: string, options?: { scope?: 'cloud' | 'local' | 'both'; accountId?: string }) => Promise<any>
       listCloudSaves: () => Promise<any>
       migrateCrStorage: () => Promise<{ success: boolean; error?: string }>
@@ -66,7 +66,6 @@ interface Window {
       launchSteam: () => Promise<{ success: boolean; handshake: boolean; degraded?: boolean; protected?: boolean; patternFailed?: boolean; account?: string; accountName?: string; missingFile?: string; error?: string }>
       launchSteamNative: () => Promise<{ success: boolean; native: boolean; error?: string }>
       scanAntiCheatGames: () => Promise<string[]>
-      openMedia: () => Promise<{ success: boolean; launched?: boolean; error?: string }>
     }
     invoke: (channel: string, ...args: any[]) => Promise<any>
     on: (channel: string, func: (...args: any[]) => void) => () => void

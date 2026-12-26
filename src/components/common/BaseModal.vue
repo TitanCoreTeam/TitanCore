@@ -6,10 +6,10 @@
         class="fixed inset-0 z-[9999] flex items-center justify-center transition-all"
         :class="[
           currentTheme === 'anime' 
-            ? 'bg-slate-900/40 backdrop-blur-sm' 
+            ? 'bg-slate-900/48' 
             : (currentTheme === 'paper'
-              ? 'bg-[#353024]/30 backdrop-blur-[3px]'
-              : (currentTheme === 'minimal' ? 'bg-[#06080e]/80 backdrop-blur-md' : 'bg-black/60 backdrop-blur-sm')),
+              ? 'bg-[#353024]/38'
+              : (currentTheme === 'minimal' ? 'bg-[#06080e]/84' : 'bg-black/70')),
           !visible ? 'pointer-events-none' : ''
         ]"
         @click.self="handleMaskClick"
@@ -20,9 +20,9 @@
             currentTheme === 'anime' 
               ? 'bg-white/95 border-2 border-[#ffc2d9] rounded-3xl shadow-[0_20px_60px_rgba(255,140,185,0.22)] text-[#4a3240]' 
               : (currentTheme === 'paper'
-                ? 'bg-[#fffdf7]/98 border border-[rgba(90,78,56,0.14)] shadow-[0_24px_60px_-14px_rgba(62,54,38,0.22)] text-[#353024] backdrop-blur-xl'
+                ? 'bg-[#fffdf7]/98 border border-[rgba(90,78,56,0.14)] shadow-[0_24px_60px_-14px_rgba(62,54,38,0.22)] text-[#353024]'
                 : (currentTheme === 'minimal'
-                  ? 'bg-[#0b101b]/92 border border-white/20 rounded-3xl shadow-[0_28px_70px_rgba(0,0,0,0.7)] text-white backdrop-blur-2xl'
+                  ? 'bg-[#0b101b]/96 border border-white/20 rounded-3xl shadow-[0_16px_36px_rgba(0,0,0,0.72)] text-white'
                   : 'bg-bg-elevated border border-white/10 text-white')),
             animationClass, 
             containerClass

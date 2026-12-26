@@ -27,7 +27,7 @@
             : currentTheme === 'anime' 
             ? 'bg-white/85 border-[#ffd6e7] shadow-sm' 
             : (currentTheme === 'minimal'
-              ? 'bg-[#0e1526]/72 border-white/20 shadow-[0_10px_28px_rgba(0,0,0,0.45),inset_0_1px_1px_rgba(255,255,255,0.35)] backdrop-blur-2xl'
+              ? 'bg-[#0e1526]/92 border-white/20 shadow-[0_10px_28px_rgba(0,0,0,0.45),inset_0_1px_1px_rgba(255,255,255,0.35)]'
               : 'bg-white/[0.03] border-white/[0.08]')"
         >
           <button 
@@ -84,7 +84,7 @@
               : currentTheme === 'anime' 
               ? 'bg-white/95 border-2 border-[#ffc2d9] shadow-[0_8px_22px_rgba(255,140,185,0.18)] hover:border-[#ff85b3] hover:shadow-[0_14px_30px_rgba(255,133,179,0.28)]' 
               : (currentTheme === 'minimal'
-                ? 'bg-[#0e1526]/72 border border-white/18 hover:border-[#7dd3fc]/50 shadow-[0_12px_34px_rgba(0,0,0,0.52),inset_0_1px_1px_rgba(255,255,255,0.35)] backdrop-blur-2xl'
+                ? 'bg-[#0e1526]/92 border border-white/18 hover:border-[#7dd3fc]/50 shadow-[0_12px_28px_rgba(0,0,0,0.52),inset_0_1px_1px_rgba(255,255,255,0.35)]'
                 : 'bg-[#0a0a12] border border-white/[0.08] hover:border-[#00f3ff]/40')"
             @contextmenu.prevent="onCardContextMenu('badab', $event, 'mini')"
           >
@@ -215,7 +215,7 @@
               : currentTheme === 'anime' 
               ? 'bg-white/95 border-2 border-[#ffc2d9] shadow-[0_8px_22px_rgba(255,140,185,0.18)] hover:border-[#ff85b3] hover:shadow-[0_14px_30px_rgba(255,133,179,0.28)]' 
               : (currentTheme === 'minimal'
-                ? 'bg-[#0e1526]/72 border border-white/18 hover:border-[#7dd3fc]/50 shadow-[0_12px_34px_rgba(0,0,0,0.52),inset_0_1px_1px_rgba(255,255,255,0.35)] backdrop-blur-2xl'
+                ? 'bg-[#0e1526]/92 border border-white/18 hover:border-[#7dd3fc]/50 shadow-[0_12px_28px_rgba(0,0,0,0.52),inset_0_1px_1px_rgba(255,255,255,0.35)]'
                 : 'bg-[#0a0a12] border border-white/[0.08] hover:border-[#fbbf24]/40')"
             @click="launchVueGame('starcat')"
             @contextmenu.prevent="onCardContextMenu('starcat', $event, 'mini')"
@@ -328,7 +328,7 @@
               : currentTheme === 'anime' 
               ? 'bg-white/95 border-2 border-[#ffc2d9] shadow-[0_8px_22px_rgba(255,140,185,0.18)] hover:border-[#ff85b3] hover:shadow-[0_14px_30px_rgba(255,133,179,0.28)]' 
               : (currentTheme === 'minimal'
-                ? 'bg-[#0e1526]/72 border border-white/18 hover:border-[#c4b5fd]/55 shadow-[0_12px_34px_rgba(0,0,0,0.52),inset_0_1px_1px_rgba(255,255,255,0.35)] backdrop-blur-2xl'
+                ? 'bg-[#0e1526]/92 border border-white/18 hover:border-[#c4b5fd]/55 shadow-[0_12px_28px_rgba(0,0,0,0.52),inset_0_1px_1px_rgba(255,255,255,0.35)]'
                 : 'bg-[#0a0a12] border border-white/[0.08] hover:border-[#00f3ff]/50 shadow-lg hover:shadow-[0_0_20px_rgba(0,243,255,0.15)]')"
             @click="miniGameInstalled['cyberguitar'] ? launchVueGame('cyberguitar') : null"
             @contextmenu.prevent="onCardContextMenu('cyberguitar', $event, 'mini')"
@@ -445,7 +445,7 @@
               : currentTheme === 'anime' 
               ? 'bg-white/95 border-2 border-[#ffc2d9] shadow-[0_8px_22px_rgba(255,140,185,0.18)] hover:border-[#ff85b3] hover:shadow-[0_14px_30px_rgba(255,133,179,0.28)]' 
               : (currentTheme === 'minimal'
-                ? 'bg-[#0e1526]/72 border border-white/18 hover:border-[#7dd3fc]/50 shadow-[0_12px_34px_rgba(0,0,0,0.52),inset_0_1px_1px_rgba(255,255,255,0.35)] backdrop-blur-2xl'
+                ? 'bg-[#0e1526]/92 border border-white/18 hover:border-[#7dd3fc]/50 shadow-[0_12px_28px_rgba(0,0,0,0.52),inset_0_1px_1px_rgba(255,255,255,0.35)]'
                 : 'bg-[#0a0a12] border border-white/[0.08] hover:border-[#00f3ff]/40')"
           >
             <!-- 封面 2:3 -->
@@ -467,7 +467,7 @@
               <!-- 安装中遮罩 -->
               <div 
                 v-if="g.status === 'installing'" 
-                class="absolute inset-0 flex flex-col items-center justify-center gap-2 backdrop-blur-sm"
+                class="absolute inset-0 flex flex-col items-center justify-center gap-2"
                 :class="currentTheme === 'paper' ? 'bg-[#fffdf7]/88' : currentTheme === 'anime' ? 'bg-white/80' : 'bg-black/80'"
               >
                 <div 
@@ -486,7 +486,7 @@
               <div 
                 v-if="g.status === 'installed'" 
                 class="absolute top-2 right-2 text-sm font-bold px-2 py-0.5 rounded font-mono shadow-sm"
-                :class="currentTheme === 'paper' ? 'bg-[#eef4e8]/95 backdrop-blur-md border border-[#c7d8b8] text-[#3f5b32]' : currentTheme === 'anime' ? 'bg-white/70 backdrop-blur-md border border-white/80 text-[#1e192b] font-black' : 'bg-[#00f3ff]/20 backdrop-blur border border-[#00f3ff]/40 text-[#00f3ff] font-black'"
+                :class="currentTheme === 'paper' ? 'bg-[#eef4e8]/96 border border-[#c7d8b8] text-[#3f5b32]' : currentTheme === 'anime' ? 'bg-white/92 border border-white/80 text-[#1e192b] font-black' : 'bg-[#09242b]/90 border border-[#00f3ff]/40 text-[#00f3ff] font-black'"
               >
                 READY
               </div>
@@ -629,7 +629,7 @@
     <Teleport to="body">
     <div 
       v-if="showRedeemModal" 
-      class="fixed inset-0 z-[999] backdrop-blur-sm flex items-center justify-center animate-fade-in p-4" 
+      class="fixed inset-0 z-[999] flex items-center justify-center animate-fade-in p-4" 
       :class="currentTheme === 'paper' ? 'bg-[#353024]/30' : currentTheme === 'anime' ? 'bg-black/30' : 'bg-black/80'"
       @click.self="showRedeemModal = false"
     >
@@ -813,9 +813,9 @@ import { useMiniGameStore } from '../stores/miniGameStore';
 import { useAuthStore } from '../stores/authStore';
 import { redeemGameQuota, type RedeemableGameId } from '../utils/minigameRedeem';
 import * as MiniGameService from '../main/services/miniGameService';
-import BadabGame from './games/badab/BadabGame.vue';
-import StarCatGame from './games/StarCat/StarCatGame.vue';
-import CyberGuitarGame from './games/CyberGuitar/CyberGuitarGame.vue';
+const BadabGame = defineAsyncComponent(() => import('./games/badab/BadabGame.vue'));
+const StarCatGame = defineAsyncComponent(() => import('./games/StarCat/StarCatGame.vue'));
+const CyberGuitarGame = defineAsyncComponent(() => import('./games/CyberGuitar/CyberGuitarGame.vue'));
 import { t } from '../i18n';
 import Swal from 'sweetalert2';
 import { tcToast } from '../utils/tcToast';

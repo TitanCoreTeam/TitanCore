@@ -4,7 +4,7 @@
   <div class="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 select-none pointer-events-none">
     <!-- 坞座下方地平线棱镜漫反射光晕 -->
     <div
-      class="pointer-events-none absolute -bottom-3 left-1/2 -translate-x-1/2 w-[92%] h-10 blur-md"
+      class="pointer-events-none absolute -bottom-3 left-1/2 -translate-x-1/2 w-[92%] h-10"
       style="background: radial-gradient(ellipse at 50% 60%, rgba(186, 230, 253, 0.22) 0%, rgba(148, 163, 184, 0.07) 48%, transparent 76%);"
     ></div>
 
@@ -12,10 +12,9 @@
     <nav
       class="pointer-events-auto flex items-center gap-1.5 px-3 py-2 rounded-[1.625rem] relative"
       style="
-        background: linear-gradient(165deg, rgba(255, 255, 255, 0.13) 0%, rgba(15, 23, 42, 0.78) 55%, rgba(255, 255, 255, 0.06) 100%);
-        backdrop-filter: blur(36px) saturate(180%);
+        background: linear-gradient(165deg, rgba(28, 38, 60, 0.94) 0%, rgba(11, 16, 28, 0.96) 58%, rgba(20, 28, 46, 0.94) 100%);
         border: 1px solid rgba(255, 255, 255, 0.24);
-        box-shadow: 0 24px 50px rgba(0, 0, 0, 0.92), 0 0 32px rgba(186, 230, 253, 0.12), inset 0 1.5px 1px rgba(255, 255, 255, 0.48), inset 0 -1px 1px rgba(186, 230, 253, 0.18);
+        box-shadow: 0 16px 32px rgba(0, 0, 0, 0.85), 0 0 20px rgba(186, 230, 253, 0.12), inset 0 1.5px 1px rgba(255, 255, 255, 0.48), inset 0 -1px 1px rgba(186, 230, 253, 0.18);
       "
     >
       <button

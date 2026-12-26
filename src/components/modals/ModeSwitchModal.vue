@@ -172,7 +172,7 @@ const containerClass = computed(() => {
     return 'w-[92vw] max-w-[540px] max-h-[90vh] overflow-y-auto bg-white/95 border-2 border-[#ffc2d9] rounded-3xl shadow-[0_20px_60px_rgba(255,140,185,0.22)] text-[#4a3240] p-6 sm:p-8 relative flex flex-col gap-5 sm:gap-6'
   }
   if (currentTheme.value === 'minimal') {
-    return 'w-[92vw] max-w-[540px] max-h-[90vh] overflow-y-auto bg-[#0b101b]/92 border border-white/20 rounded-3xl shadow-[0_28px_70px_rgba(0,0,0,0.7)] text-white backdrop-blur-2xl p-6 sm:p-8 relative flex flex-col gap-5 sm:gap-6'
+    return 'w-[92vw] max-w-[540px] max-h-[90vh] overflow-y-auto bg-[#0b101b]/96 border border-white/20 rounded-3xl shadow-[0_16px_36px_rgba(0,0,0,0.72)] text-white p-6 sm:p-8 relative flex flex-col gap-5 sm:gap-6'
   }
   // 经典主题 titan
   return 'w-[92vw] max-w-[540px] max-h-[90vh] overflow-y-auto bg-[#0c0d12]/95 border border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.85)] text-white p-6 sm:p-8 relative flex flex-col gap-5 sm:gap-6'

@@ -7,10 +7,10 @@ export type TcToastType = 'success' | 'error' | 'warning' | 'info'
 
 // literal class strings (Tailwind scanner must see them verbatim, do not build dynamically)
 const POPUP_CLASS: Record<TcToastType, string> = {
-  success: 'border border-[#00f3ff]/30 shadow-[0_0_20px_rgba(0,243,255,0.2)] rounded-lg backdrop-blur-md',
-  error:   'border border-[#ff4444]/30 shadow-[0_0_20px_rgba(255,68,68,0.2)] rounded-lg backdrop-blur-md',
-  warning: 'border border-[#eab308]/30 shadow-[0_0_20px_rgba(234,179,8,0.2)] rounded-lg backdrop-blur-md',
-  info:    'border border-[#38bdf8]/30 shadow-[0_0_20px_rgba(56,189,248,0.2)] rounded-lg backdrop-blur-md',
+  success: 'border border-[#00f3ff]/30 shadow-[0_0_20px_rgba(0,243,255,0.2)] rounded-lg',
+  error:   'border border-[#ff4444]/30 shadow-[0_0_20px_rgba(255,68,68,0.2)] rounded-lg',
+  warning: 'border border-[#eab308]/30 shadow-[0_0_20px_rgba(234,179,8,0.2)] rounded-lg',
+  info:    'border border-[#38bdf8]/30 shadow-[0_0_20px_rgba(56,189,248,0.2)] rounded-lg',
 }
 
 // text color per semantic type (legacy palette: cyan / red / yellow / blue)
@@ -87,11 +87,11 @@ export function tcToast(title: string, text?: string, type: TcToastType = 'succe
       : (isPaper ? '#353024' : (isMinimal ? '#FFFFFF' : TEXT_COLOR[type])),
     customClass: {
       popup: isAnime 
-        ? 'border border-pink-200/90 shadow-[0_8px_25px_rgba(244,114,182,0.25)] rounded-2xl backdrop-blur-md' 
+        ? 'border border-pink-200/90 shadow-[0_8px_25px_rgba(244,114,182,0.25)] rounded-2xl' 
         : (isPaper
-          ? 'border border-[rgba(90,78,56,0.16)] shadow-[0_12px_30px_-8px_rgba(62,54,38,0.18)] rounded-xl backdrop-blur-md'
+          ? 'border border-[rgba(90,78,56,0.16)] shadow-[0_12px_30px_-8px_rgba(62,54,38,0.18)] rounded-xl'
           : (isMinimal 
-            ? 'border border-[#00f2ff]/35 shadow-[0_0_25px_rgba(0,242,255,0.2)] rounded-xl backdrop-blur-md' 
+            ? 'border border-[#00f2ff]/35 shadow-[0_0_25px_rgba(0,242,255,0.2)] rounded-xl' 
             : POPUP_CLASS[type]))
     }
   })

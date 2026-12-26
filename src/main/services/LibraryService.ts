@@ -150,8 +150,10 @@ export class LibraryService {
                 const appId = String(row.resource_id).replace(/^steam_gate_/, '')
                 if (/^\d+$/.test(appId)) {
                     const liveAutoUpdate = TitanProtocol.inspectLuaAutoUpdate(effectiveSteamPath, appId)
+                    const isDeployed = TitanProtocol.hasLuaFile(effectiveSteamPath, appId)
                     if (!row.meta || typeof row.meta !== 'object') row.meta = {}
                     row.meta.autoUpdate = liveAutoUpdate
+                    if (typeof isDeployed === 'boolean') row.meta.isDeployed = isDeployed
                 }
             }
         }

@@ -111,22 +111,22 @@ export class Logger {
   }
 
   /**
-   * 脱敏日志中的后端节点域名、密钥串及外部接口地址（通过环境变量注入节点映射或兜底脱敏）
+   * 脱敏日志中的后端节点域名、密钥串及外部接口地址（内部节点统一映射为 节点1~节点4）
    */
   private static sanitize(text: string): string {
     if (!text) return text
-    let out = text
+    let sanitized = text
     const customHosts = (process.env.TITAN_SANITIZE_HOSTS || '')
       .split(',')
-      .map(s => s.trim())
+      .map(h => h.trim())
       .filter(Boolean)
     customHosts.forEach((host, idx) => {
       const escaped = host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      out = out
+      sanitized = sanitized
         .replace(new RegExp(`https?:\\/\\/${escaped}(?::\\d+)?(?:\\/[^\\s"'<>\\)\\]]*)?`, 'gi'), `节点${idx + 1}`)
         .replace(new RegExp(`\\b${escaped}\\b`, 'gi'), `节点${idx + 1}`)
     })
-    return out
+    return sanitized
       .replace(/TITAN-[A-Za-z0-9+/=_-]{12,}/g, '[节点密钥]')
       .replace(/https?:\/\/(?!127\.0\.0\.1\b|localhost\b)[^\s"'<>)\]]+/gi, '[外部地址已脱敏]')
       .replace(/\/titan\/[a-zA-Z0-9_.-]+\.php(?:\?[^\s"'<>)\]]*)?/gi, '[接口已脱敏]')

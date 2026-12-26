@@ -11,6 +11,7 @@ import { ArchiveService } from '../utils/ArchiveService'
 import { titanFetch } from '../TitanNet'
 import { WinNative } from '../utils/winNative'
 import { Logger } from '../utils/logger'
+import { SteamDetector } from './SteamDetector'
 
 export interface ToolDef {
   id: string        // 客户端内部工具 id (ipc/路径用)
@@ -63,18 +64,6 @@ const TOOLS: ToolDef[] = [
     icon: ''
   },
   {
-    id: 'steamless',
-    toolDir: 'steamless',
-    zipName: 'Steamless.zip',
-    dirName: '',
-    exeRel: 'Steamless.CLI.exe',
-    killImage: 'Steamless.CLI.exe',
-    prefKey: '',
-    serverKey: 'steamless',
-    nameKey: 'settings.exp.tools.steamless',
-    icon: '🛡️'
-  },
-  {
     id: 'fmv_guard',
     toolDir: 'fmv_guard',
     zipName: 'TitanFMVGuard.zip',
@@ -85,6 +74,18 @@ const TOOLS: ToolDef[] = [
     serverKey: 'fmv_guard',
     nameKey: 'settings.exp.fmvEngine',
     icon: '🎬'
+  },
+  {
+    id: 'titan_shield',
+    toolDir: 'TitanShield',
+    zipName: 'TitanShield.zip',
+    dirName: '',
+    exeRel: 'TitanShield.exe',
+    killImage: 'TitanShield.exe',
+    prefKey: '',
+    serverKey: 'shield',
+    nameKey: 'settings.exp.tools.shield',
+    icon: '🛡️'
   }
 ]
 
@@ -99,9 +100,21 @@ function mustGetTool(toolId: string): ToolDef {
 }
 
 export class ToolService {
+  // Small actively maintained tools share one unified auto-update path (version + SHA1 + offline fallback).
+  // Large tools (dlc_manager, asf) are frozen versions and intentionally skip update checks.
+  private static readonly AUTO_UPDATE_SMALL_TOOLS = new Set<string>(['titan_patcher', 'titan_shield'])
+  private static isBackgroundSyncing = false
   // 核心修复: 主进程单例任务锁，彻底解决弹窗反复开关触发重复下载的 BUG
   private static inFlightInstalls = new Map<string, Promise<{ success: boolean; error?: string }>>()
   private static inFlightUninstalls = new Map<string, Promise<{ success: boolean; error?: string }>>()
+
+  private static sha1Key(toolId: string): string {
+    return `pref_tool_sha1_${toolId}`
+  }
+
+  private static versionKey(toolId: string): string {
+    return `pref_tool_version_${toolId}`
+  }
 
   static resolveToolsRoot(): string {
     const base = app.isPackaged ? path.dirname(process.resourcesPath) : app.getAppPath()
@@ -163,11 +176,12 @@ export class ToolService {
     }
   }
 
-  static async status(toolId: string): Promise<{ installed: boolean; installing: boolean; uninstalling: boolean }> {
+  static async status(toolId: string): Promise<{ installed: boolean; installing: boolean; uninstalling: boolean; version?: string }> {
     return {
       installed: this.probeInstalled(toolId),
       installing: this.inFlightInstalls.has(toolId),
-      uninstalling: this.inFlightUninstalls.has(toolId)
+      uninstalling: this.inFlightUninstalls.has(toolId),
+      version: this.AUTO_UPDATE_SMALL_TOOLS.has(toolId) ? (Db.get<string>(this.versionKey(toolId)) || '') : ''
     }
   }
 
@@ -338,7 +352,7 @@ export class ToolService {
 
     const task = (async () => {
       try {
-        const { urls, sha1, size } = await this.fetchToolUrls(def.id)
+        const { urls, version, sha1, size } = await this.fetchToolUrls(def.id)
         const parentDir = this.getToolDir(def.id)
         fs.mkdirSync(parentDir, { recursive: true })
         const raceDir = path.join(parentDir, `.race-${Date.now()}`)
@@ -378,6 +392,14 @@ export class ToolService {
         }
 
         if (!this.probeInstalled(def.id)) throw new Error('ERR_TOOL_EXE_MISSING')
+        if (this.AUTO_UPDATE_SMALL_TOOLS.has(def.id)) {
+          if (sha1 && String(sha1).trim()) {
+            Db.set(this.sha1Key(def.id), String(sha1).trim().toLowerCase())
+          }
+          if (version && String(version).trim()) {
+            Db.set(this.versionKey(def.id), String(version).trim())
+          }
+        }
         console.log(`[ToolService] install OK: ${def.id}`)
         return { success: true }
       } catch (e: any) {
@@ -737,6 +759,9 @@ export class ToolService {
           Db.set(this.FMV_VERSION_KEY, '')
           Db.set(this.FMV_SHA1_KEY, '')
           Db.set(this.FMV_FILE_HASHES_KEY, null)
+        } else if (this.AUTO_UPDATE_SMALL_TOOLS.has(def.id)) {
+          Db.set(this.sha1Key(def.id), '')
+          Db.set(this.versionKey(def.id), '')
         }
         await this.rmWithRetry(target)
         console.log(`[ToolService] uninstall OK: ${def.id}`)
@@ -755,9 +780,14 @@ export class ToolService {
     }
   }
 
-  static async launch(toolId: string, payload?: { appid?: string }): Promise<{ success: boolean; error?: string }> {
+  static async launch(toolId: string, payload?: { appid?: string }): Promise<{ success: boolean; updated?: boolean; version?: string; error?: string }> {
     const def = mustGetTool(toolId)
     try {
+      // Wait only if the t+8s background updater is actively extracting this exact tool right now
+      const inFlight = this.inFlightInstalls.get(def.id)
+      if (inFlight) {
+        await inFlight.catch(() => {})
+      }
       const exePath = this.getExePath(def.id)
       if (!fs.existsSync(exePath)) return { success: false, error: 'ERR_TOOL_NOT_INSTALLED' }
 
@@ -780,91 +810,202 @@ export class ToolService {
   }
 
   /**
-   * 确保 TitanPatcher 为最新版本 (未安装自动下载，有新版本自动更新)
+   * Silent serial background updater for installed/enabled small tools (scheduled at t+8s after login).
+   * Never downloads uninstalled tools, never kills running tools/games, and never blocks startup or launch.
+   */
+  static async syncInstalledSmallToolsInBackground(
+    onChanged?: (data: { toolId: string; installed: boolean }) => void
+  ): Promise<void> {
+    if (this.isBackgroundSyncing) return
+    this.isBackgroundSyncing = true
+    try {
+      // 1. fmv_guard (only if enabled by user and helper is not currently running)
+      if (Db.get<boolean>('pref_enable_fmv_engine')) {
+        const helperRunning =
+          (await this.isProcessRunning('titan_compat_helper.exe')) ||
+          (await this.isProcessRunning('titan_compat_helper32.exe'))
+        if (helperRunning) {
+          console.log('[ToolService] 后台静默更新跳过 fmv_guard: 检测到正在运行')
+        } else {
+          try {
+            const beforeVer = Db.get<string>(this.FMV_VERSION_KEY) || ''
+            const beforeSha1 = Db.get<string>(this.FMV_SHA1_KEY) || ''
+            const res = await this.installOrUpdateFmv(false)
+            if (res.success) {
+              const afterVer = Db.get<string>(this.FMV_VERSION_KEY) || ''
+              const afterSha1 = Db.get<string>(this.FMV_SHA1_KEY) || ''
+              if (afterVer !== beforeVer || afterSha1 !== beforeSha1) {
+                console.log(`[ToolService] 后台静默更新完成: fmv_guard -> v${afterVer}`)
+                onChanged?.({ toolId: this.FMV_TOOL_ID, installed: this.probeFmvIntegrity().ok })
+              }
+            }
+          } catch (e: any) {
+            console.warn('[ToolService] 后台静默更新 fmv_guard 异常:', e?.message || e)
+          }
+        }
+      }
+
+      // 2. Installed standalone small tools (serial, skip if currently running)
+      for (const toolId of ['titan_patcher', 'titan_shield']) {
+        if (!this.probeInstalled(toolId)) continue
+        const def = mustGetTool(toolId)
+        if (await this.isProcessRunning(def.killImage)) {
+          console.log(`[ToolService] 后台静默更新跳过 ${toolId}: 检测到正在运行`)
+          continue
+        }
+        try {
+          const res = await this.ensureLatestTool(toolId)
+          if (res.success && res.updated) {
+            console.log(`[ToolService] 后台静默更新完成: ${toolId} -> v${res.version || 'latest'}`)
+            onChanged?.({ toolId, installed: this.probeInstalled(toolId) })
+          }
+        } catch (e: any) {
+          console.warn(`[ToolService] 后台静默更新 ${toolId} 异常:`, e?.message || e)
+        }
+      }
+    } finally {
+      this.isBackgroundSyncing = false
+    }
+  }
+
+  /**
+   * Unified auto-update check for small tools (version + SHA1 verification + offline local fallback).
+   */
+  static async ensureLatestTool(toolId: string): Promise<{ success: boolean; exePath?: string; updated?: boolean; version?: string; error?: string }> {
+    const def = mustGetTool(toolId)
+    if (def.id === this.FMV_TOOL_ID) {
+      const r = await this.installOrUpdateFmv(false)
+      return { success: r.success, version: r.version, error: r.error }
+    }
+
+    const exePath = this.getExePath(def.id)
+    const localSha1Key = this.sha1Key(def.id)
+    const localVerKey = this.versionKey(def.id)
+    const installed = this.probeInstalled(def.id)
+
+    try {
+      let remoteMeta: { urls: string[]; version?: string; sha1?: string; size?: number } | null = null
+      let fetchError = ''
+      try {
+        remoteMeta = await this.fetchToolUrls(def.id, 4000)
+      } catch (err: any) {
+        fetchError = err?.message || 'ERR_FETCH_META'
+        console.warn(`[ToolService] 查询 ${def.id} 最新元数据失败:`, fetchError)
+      }
+
+      const recordedSha1 = (Db.get<string>(localSha1Key) || '').trim().toLowerCase()
+      const recordedVer = (Db.get<string>(localVerKey) || '').trim()
+      const remoteSha1 = (remoteMeta?.sha1 || '').trim().toLowerCase()
+      const remoteVer = (remoteMeta?.version || '').trim()
+
+      const sha1Changed = !!remoteSha1 && recordedSha1 !== remoteSha1
+      const verChanged = !!remoteVer && recordedVer !== remoteVer
+      const needInstallOrUpdate = !installed || sha1Changed || verChanged
+
+      if (!needInstallOrUpdate) {
+        return { success: true, exePath, updated: false, version: recordedVer || remoteVer || undefined }
+      }
+
+      if (!remoteMeta || remoteMeta.urls.length === 0) {
+        if (installed && fs.existsSync(exePath)) {
+          return { success: true, exePath, updated: false, version: recordedVer || undefined }
+        }
+        return { success: false, error: fetchError ? `拉取工具失败: ${fetchError}` : '未能就绪工具可执行文件' }
+      }
+
+      const existing = this.inFlightInstalls.get(def.id)
+      if (existing) {
+        const res = await existing
+        if (res.success && fs.existsSync(exePath)) {
+          return { success: true, exePath, updated: true, version: Db.get<string>(localVerKey) || remoteVer || undefined }
+        }
+        if (installed && fs.existsSync(exePath)) {
+          return { success: true, exePath, updated: false, version: recordedVer || undefined }
+        }
+        return { success: false, error: res.error || 'ERR_TOOL_UPDATE' }
+      }
+
+      const task = (async () => {
+        try {
+          console.log(`[ToolService] ${def.id} 检测到新版本或缺失 (${recordedVer || 'none'} -> ${remoteVer || 'latest'}), 正在拉取...`)
+          const parentDir = this.getToolDir(def.id)
+          fs.mkdirSync(parentDir, { recursive: true })
+          const raceDir = path.join(parentDir, `.race-${Date.now()}`)
+          let winnerGid = ''
+
+          try {
+            const raceRes = await this.raceDownload(remoteMeta!.urls, raceDir, def.id, remoteMeta!.size)
+            winnerGid = raceRes.winnerGid
+            const zipPath = raceRes.zipPath
+
+            if (remoteSha1) {
+              const actual = (await this.sha1OfFile(zipPath)).toLowerCase()
+              if (actual !== remoteSha1) {
+                console.error(`[ToolService] ${def.id} SHA1 校验熔断: 期望=${remoteSha1} 实际=${actual}`)
+                throw new Error('ERR_TOOL_SHA1')
+              }
+            }
+
+            await this.killProcessAsync(def.killImage)
+            await ArchiveService.extract(zipPath, parentDir, { overwrite: true })
+
+            if (remoteSha1) Db.set(localSha1Key, remoteSha1)
+            if (remoteVer) Db.set(localVerKey, remoteVer)
+          } finally {
+            if (winnerGid) {
+              await DownloadService.removeTask(winnerGid).catch(() => {})
+              await new Promise(r => setTimeout(r, 200))
+            }
+            try {
+              await this.rmWithRetry(raceDir, 5)
+            } catch {}
+          }
+
+          if (!this.probeInstalled(def.id)) throw new Error('ERR_TOOL_EXE_MISSING')
+          return { success: true }
+        } catch (e: any) {
+          console.error(`[ToolService] ${def.id} 自动更新失败:`, e?.message || e)
+          return { success: false, error: e?.message || 'ERR_TOOL_UPDATE' }
+        }
+      })()
+
+      this.inFlightInstalls.set(def.id, task)
+      let res: { success: boolean; error?: string }
+      try {
+        res = await task
+      } finally {
+        this.inFlightInstalls.delete(def.id)
+      }
+
+      if (res.success && fs.existsSync(exePath)) {
+        return { success: true, exePath, updated: true, version: remoteVer || undefined }
+      }
+      if (installed && fs.existsSync(exePath)) {
+        return { success: true, exePath, updated: false, version: recordedVer || undefined }
+      }
+      return { success: false, error: res.error || 'ERR_TOOL_UPDATE' }
+    } catch (e: any) {
+      if (installed && fs.existsSync(exePath)) {
+        return { success: true, exePath, updated: false }
+      }
+      return { success: false, error: e?.message || 'ERR_ENSURE_TOOL' }
+    }
+  }
+
+  /**
+   * 确保 TitanPatcher 为最新版本 (复用统一小工具自动更新通道)
    */
   static async ensureLatestPatcher(): Promise<{ success: boolean; exePath?: string; error?: string }> {
     const toolId = 'titan_patcher'
+    const inFlight = this.inFlightInstalls.get(toolId)
+    if (inFlight) {
+      await inFlight.catch(() => {})
+    }
     const exePath = this.getExePath(toolId)
-    const localSha1Key = 'pref_tool_sha1_titan_patcher'
-    let installed = this.probeInstalled(toolId)
-
-    // 智能防呆自愈：如果本地目标工具目录尚无可执行文件，但开发工作区已就绪，立即秒级复制自愈
-    if (!installed) {
-      const devSourceDir = process.env.TITAN_PATCHER_DEV_DIR || ''
-      const devExe = devSourceDir ? path.join(devSourceDir, 'TitanPatcher.exe') : ''
-      if (devExe && fs.existsSync(devExe)) {
-        try {
-          const parentDir = this.getToolDir(toolId)
-          fs.mkdirSync(parentDir, { recursive: true })
-          for (const item of ['TitanPatcher.exe', '7z.exe', '7z.dll']) {
-            const s = path.join(devSourceDir, item)
-            const d = path.join(parentDir, item)
-            if (fs.existsSync(s) && !fs.existsSync(d)) {
-              fs.copyFileSync(s, d)
-            }
-          }
-          installed = this.probeInstalled(toolId)
-          if (installed) {
-            console.log('[ToolService] TitanPatcher 本地开发资源自愈就绪')
-          }
-        } catch (err: any) {
-          console.warn('[ToolService] 本地开发资源自愈拷贝跳过:', err?.message)
-        }
-      }
+    if (this.probeInstalled(toolId)) {
+      return { success: true, exePath }
     }
-
-    try {
-      let remoteMeta: { urls: string[]; sha1?: string; size?: number } | null = null
-      let fetchError = ''
-      try {
-        remoteMeta = await this.fetchToolUrls(toolId)
-      } catch (err: any) {
-        fetchError = err?.message || 'ERR_FETCH_META'
-        console.warn('[ToolService] 查询最新 Patcher 元数据失败:', fetchError)
-      }
-
-      const recordedSha1 = Db.get<string>(localSha1Key) || ''
-      const needInstallOrUpdate = !installed || (remoteMeta?.sha1 && recordedSha1 !== remoteMeta.sha1)
-
-      if (needInstallOrUpdate && remoteMeta && remoteMeta.urls.length > 0) {
-        console.log(`[ToolService] TitanPatcher 需要安装或更新, 正在拉取最新版本...`)
-        const parentDir = this.getToolDir(toolId)
-        fs.mkdirSync(parentDir, { recursive: true })
-        const raceDir = path.join(parentDir, `.race-${Date.now()}`)
-        let winnerGid = ''
-
-        try {
-          const raceRes = await this.raceDownload(remoteMeta.urls, raceDir, toolId, remoteMeta.size)
-          winnerGid = raceRes.winnerGid
-          const zipPath = raceRes.zipPath
-
-          await this.killProcessAsync('TitanPatcher.exe')
-          await ArchiveService.extract(zipPath, parentDir, { overwrite: true })
-
-          if (remoteMeta.sha1) {
-            Db.set(localSha1Key, remoteMeta.sha1)
-          }
-        } finally {
-          if (winnerGid) {
-            await DownloadService.removeTask(winnerGid).catch(() => {})
-            await new Promise(r => setTimeout(r, 200))
-          }
-          try {
-            await this.rmWithRetry(raceDir, 5)
-          } catch {}
-        }
-      }
-
-      if (fs.existsSync(exePath)) {
-        return { success: true, exePath }
-      }
-      return { success: false, error: fetchError ? `拉取补丁助手失败: ${fetchError}` : '未能就绪补丁助手可执行文件' }
-    } catch (e: any) {
-      if (fs.existsSync(exePath)) {
-        return { success: true, exePath }
-      }
-      return { success: false, error: e?.message || 'ERR_ENSURE_PATCHER' }
-    }
+    return await this.ensureLatestTool(toolId)
   }
 
   /**
@@ -903,6 +1044,7 @@ export class ToolService {
 
     // 2. 进程树解耦启动 (优先通过 Windows Shell start 命令脱离 Node.js 父进程)
     try {
+      const alreadyRunning = await this.isProcessRunning('TitanPatcher.exe')
       if (process.platform === 'win32') {
         const child = spawn('cmd.exe', ['/c', 'start', '""', res.exePath], {
           cwd: exeDir,
@@ -918,7 +1060,10 @@ export class ToolService {
         })
         child.unref()
       }
-      // 3. 【绅士让位 UX 闭环】：TC 主窗口自动最小化，助手退出后自动弹回
+      // 3. 【绅士让位 UX 闭环】：仅在首次拉起助手时最小化主窗并挂看门狗（若已运行则直接交由单实例唤醒，避免叠加定时器）
+      if (alreadyRunning) {
+        return { success: true }
+      }
       try {
         const mainWin = BrowserWindow.getAllWindows().find(w => !w.isDestroyed())
         if (mainWin) {
@@ -949,6 +1094,11 @@ export class ToolService {
                 // 仅在“确认已运行后退出”或“等待 8 秒未起（防启动失败死锁）”时弹回主窗
                 clearInterval(checkTimer)
                 if (!mainWin.isDestroyed()) {
+                  mainWin.webContents.send('tools:changed', {
+                    toolId: 'titan_patcher',
+                    installed: this.probeInstalled('titan_patcher'),
+                    closed: true
+                  })
                   mainWin.restore()
                   mainWin.focus()
                 }
@@ -969,12 +1119,79 @@ export class ToolService {
   }
 
   /**
-   * 为指定游戏下载补丁并拉起自动化安装
+   * Scan Steam libraries for `<game>/.titan_backup/<appid>/backup_manifest.json`
+   * and return AppIDs that currently have a trainer installed (zero external process spawning).
    */
-  static async installPatchForApp(appId: number): Promise<{ success: boolean; error?: string }> {
+  static async scanInstalledTrainerAppIds(): Promise<string[]> {
+    const found = new Set<string>()
+    try {
+      const det = await SteamDetector.detect().catch(() => null)
+      const steamRoot = det?.path
+      if (!steamRoot) return []
+
+      const libs = new Set<string>([path.normalize(steamRoot)])
+      const vdfPath = path.join(steamRoot, 'steamapps', 'libraryfolders.vdf')
+      if (fs.existsSync(vdfPath)) {
+        try {
+          const vdf = fs.readFileSync(vdfPath, 'utf-8')
+          const re = /"path"\s*"([^"]+)"/gi
+          let m: RegExpExecArray | null
+          while ((m = re.exec(vdf)) !== null) {
+            const p = m[1].replace(/\\\\/g, '\\').trim()
+            if (p) libs.add(path.normalize(p))
+          }
+        } catch {}
+      }
+
+      for (const lib of libs) {
+        const commonDir = path.join(lib, 'steamapps', 'common')
+        if (!fs.existsSync(commonDir)) continue
+        let gameDirs: fs.Dirent[] = []
+        try {
+          gameDirs = fs.readdirSync(commonDir, { withFileTypes: true })
+        } catch {
+          continue
+        }
+        for (const gd of gameDirs) {
+          if (!gd.isDirectory()) continue
+          const backupRoot = path.join(commonDir, gd.name, '.titan_backup')
+          if (!fs.existsSync(backupRoot)) continue
+          let appDirs: fs.Dirent[] = []
+          try {
+            appDirs = fs.readdirSync(backupRoot, { withFileTypes: true })
+          } catch {
+            continue
+          }
+          for (const ad of appDirs) {
+            if (!ad.isDirectory() || !/^\d+$/.test(ad.name)) continue
+            const manifestPath = path.join(backupRoot, ad.name, 'backup_manifest.json')
+            if (!fs.existsSync(manifestPath)) continue
+            try {
+              const raw = JSON.parse(fs.readFileSync(manifestPath, 'utf-8')) as { type?: string; patch_name?: string }
+              const itemType = String(raw?.type || '').toLowerCase()
+              const patchName = String(raw?.patch_name || '')
+              if (itemType === 'trainer' || /修改器|trainer|unlocker/i.test(patchName)) {
+                found.add(ad.name)
+              }
+            } catch {}
+          }
+        }
+      }
+    } catch (e: any) {
+      console.warn('[ToolService] 扫描已安装修改器清单异常:', e?.message || e)
+    }
+    return Array.from(found)
+  }
+
+  /**
+   * 为指定游戏下载补丁或独家修改器并拉起自动化安装
+   */
+  static async installPatchForApp(appId: number, kind: 'patch' | 'trainer' = 'patch'): Promise<{ success: boolean; error?: string }> {
+    const isTrainer = kind === 'trainer'
+    const label = isTrainer ? '修改器' : '补丁'
     const ensureRes = await this.ensureLatestPatcher()
     if (!ensureRes.success || !ensureRes.exePath) {
-      return { success: false, error: ensureRes.error || '未能准备好官方补丁助手' }
+      return { success: false, error: ensureRes.error || '未能准备好官方补丁与修改器助手' }
     }
 
     const sUrl = Db.get<any>('app_seed_config')?.serverUrl || ''
@@ -983,28 +1200,28 @@ export class ToolService {
       return { success: false, error: '请先登录 TitanCore 账号' }
     }
 
-    // 1. 请求补丁网关
+    // 1. 请求补丁/修改器网关
     let patchData: { appid: number; filename: string; urls: string[]; name: string } | null = null
     try {
       const res = await titanFetch(`${sUrl}/titan/patch_gateway.php`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Titan-Token': token },
-        body: JSON.stringify({ action: 'get_patch', appid: appId })
+        body: JSON.stringify({ action: isTrainer ? 'get_trainer' : 'get_patch', appid: appId })
       })
       const json = await res.json() as any
       if (json.code !== 200 || !json.data) {
-        return { success: false, error: json.msg || '获取补丁下载地址失败' }
+        return { success: false, error: json.msg || `获取${label}下载地址失败` }
       }
       patchData = json.data
     } catch (e: any) {
-      return { success: false, error: '请求补丁服务遇到网络错误: ' + (e?.message || e) }
+      return { success: false, error: `请求${label}服务遇到网络错误: ` + (e?.message || e) }
     }
 
     if (!patchData || !Array.isArray(patchData.urls) || patchData.urls.length === 0) {
-      return { success: false, error: '未找到可用的补丁下载源' }
+      return { success: false, error: `未找到可用的${label}下载源` }
     }
 
-    // 2. 竞速下载补丁包 (优先存放在工具专属 downloads 缓存区，避免落盘在极度敏感的 AppData 根下触发杀软报警)
+    // 2. 竞速下载包 (优先存放在工具专属 downloads 缓存区，避免落盘在极度敏感的 AppData 根下触发杀软报警)
     const toolPatcherDir = this.getToolDir('titan_patcher')
     let patchSaveDir = path.join(toolPatcherDir, 'downloads')
     try {
@@ -1013,14 +1230,14 @@ export class ToolService {
       patchSaveDir = path.join(app.getPath('userData'), 'patches')
       fs.mkdirSync(patchSaveDir, { recursive: true })
     }
-    const raceDir = path.join(patchSaveDir, `.race-${appId}-${Date.now()}`)
+    const raceDir = path.join(patchSaveDir, `.race-${kind}-${appId}-${Date.now()}`)
     let targetZip = ''
     let winnerGid = ''
 
     try {
-      const raceRes = await this.raceDownload(patchData.urls, raceDir, `patch-${appId}`, undefined)
+      const raceRes = await this.raceDownload(patchData.urls, raceDir, `${kind}-${appId}`, undefined)
       winnerGid = raceRes.winnerGid
-      targetZip = path.join(patchSaveDir, patchData.filename || `${appId}-patch.zip`)
+      targetZip = path.join(patchSaveDir, patchData.filename || `${appId}-${kind}.zip`)
       if (fs.existsSync(targetZip)) {
         try { fs.unlinkSync(targetZip) } catch {}
       }
@@ -1036,8 +1253,8 @@ export class ToolService {
     }
 
     if (!fs.existsSync(targetZip)) {
-      Logger.error('ToolService', '补丁包下载落盘失败，目标文件不存在', { appId, targetZip })
-      return { success: false, error: '补丁包下载落盘失败' }
+      Logger.error('ToolService', `${label}包下载落盘失败，目标文件不存在`, { appId, kind, targetZip })
+      return { success: false, error: `${label}包下载落盘失败` }
     }
 
     // 3. 显式打开 TitanPatcher 执行自动化部署
@@ -1088,14 +1305,15 @@ export function registerToolService(onChanged?: (data: { toolId: string; install
   })
 
   ipcMain.removeHandler('titan:install-patch')
-  ipcMain.handle('titan:install-patch', async (_e, payload: { appid: number }) => {
+  ipcMain.handle('titan:install-patch', async (_e, payload: { appid: number; kind?: 'patch' | 'trainer' }) => {
     try {
       const aid = Number(payload?.appid)
       if (!aid) return { success: false, error: '无效的游戏 AppID' }
-      return await ToolService.installPatchForApp(aid)
+      const kind = payload?.kind === 'trainer' ? 'trainer' : 'patch'
+      return await ToolService.installPatchForApp(aid, kind)
     } catch (e: any) {
-      Logger.error('ToolService', '部署补丁异常:', { appid: payload?.appid, error: e?.message || e })
-      return { success: false, error: e?.message || '部署补丁失败' }
+      Logger.error('ToolService', '部署补丁/修改器异常:', { appid: payload?.appid, kind: payload?.kind, error: e?.message || e })
+      return { success: false, error: e?.message || '部署失败' }
     }
   })
   ipcMain.removeHandler('tools:launch')
@@ -1105,6 +1323,11 @@ export function registerToolService(onChanged?: (data: { toolId: string; install
     } catch (e: any) {
       return { success: false, error: e?.message || 'ERR_TOOL_LAUNCH' }
     }
+  })
+
+  ipcMain.removeHandler('tools:installed-trainers')
+  ipcMain.handle('tools:installed-trainers', async () => {
+    return await ToolService.scanInstalledTrainerAppIds()
   })
 
   ipcMain.removeHandler('tools:fmv-status')

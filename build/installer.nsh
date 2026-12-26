@@ -265,6 +265,7 @@ Var tcDirAutoCorrected
 ; 页面回调与安装目录实时校验: 彻底拦截 Program Files / LocalAppData\Programs，确保默认落到 D:\TitanCore
 ; ==========================================
 !ifndef BUILD_UNINSTALLER
+!define MUI_CUSTOMFUNCTION_GUIINIT tcOnGuiInit
 !ifdef INSTALL_MODE_PER_ALL_USERS
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW tcEnsureSafeInstDir
 !else
@@ -274,6 +275,24 @@ Var tcDirAutoCorrected
 
 !macro customPageAfterChangeDir
     Page custom tcPrepareOverwriteInstall
+!macroend
+
+!macro customFinishPage
+    !ifndef HIDE_RUN_AFTER_FINISH
+        Function StartApp
+            ${if} ${isUpdated}
+                StrCpy $1 "--updated"
+            ${else}
+                StrCpy $1 ""
+            ${endif}
+            ${StdUtils.ExecShellAsUser} $0 "$launchLink" "open" "$1"
+        FunctionEnd
+
+        !define MUI_FINISHPAGE_RUN
+        !define MUI_FINISHPAGE_RUN_FUNCTION "StartApp"
+    !endif
+    !define MUI_PAGE_CUSTOMFUNCTION_SHOW tcOnFinishPageShow
+    !insertmacro MUI_PAGE_FINISH
 !macroend
 
 ; 替换框架默认弹窗查杀：改为无声强杀完整进程清单并等待彻底退出（避免当前用户路径弹出英文/确认窗）
@@ -363,6 +382,31 @@ FunctionEnd
 
 Function tcKillRunningProcesses
     !insertmacro TC_KILL_AND_WAIT_ALL 1
+FunctionEnd
+
+; Disable DWM process window ghosting so long AV first-time scans (>5s) never wrap the installer in a frozen Ghost window
+Function tcOnGuiInit
+    System::Call 'user32::DisableProcessWindowsGhosting()'
+FunctionEnd
+
+; Force-restore window activation, foreground focus, and full repaint when entering Finish page after AV scan / shell refresh
+Function tcOnFinishPageShow
+    Push $R0
+    EnableWindow $HWNDPARENT 1
+    System::Call 'user32::IsIconic(p $HWNDPARENT)i.R0'
+    ${If} $R0 != 0
+        ShowWindow $HWNDPARENT 9
+    ${Else}
+        ShowWindow $HWNDPARENT ${SW_SHOW}
+    ${EndIf}
+    ; Brief TOPMOST -> NOTOPMOST pulse (SWP_NOMOVE|SWP_NOSIZE|SWP_SHOWWINDOW = 0x0043) to reclaim foreground cleanly
+    System::Call 'user32::SetWindowPos(p $HWNDPARENT, p -1, i 0, i 0, i 0, i 0, i 0x0043)'
+    System::Call 'user32::SetWindowPos(p $HWNDPARENT, p -2, i 0, i 0, i 0, i 0, i 0x0043)'
+    System::Call 'user32::BringWindowToTop(p $HWNDPARENT)'
+    System::Call 'user32::SetForegroundWindow(p $HWNDPARENT)'
+    ; RedrawWindow(RDW_INVALIDATE|RDW_ERASE|RDW_FRAME|RDW_ALLCHILDREN|RDW_UPDATENOW = 0x0585)
+    System::Call 'user32::RedrawWindow(p $HWNDPARENT, p 0, p 0, i 0x0585)'
+    Pop $R0
 FunctionEnd
 
 ; 从 UninstallString 命令行提取所在目录（去除首尾引号与可执行文件名）
@@ -594,6 +638,8 @@ FunctionEnd
 
         SetRegView 64
         DeleteRegKey HKCU "Software\TitanCore"
+        DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "com.TitanCore.app"
+        DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "com.TitanCore.app"
 
         DeleteRegValue HKCU "Environment" "CR_STATE_DIR"
 
@@ -622,6 +668,7 @@ FunctionEnd
 
         ; 用户临时目录
         RMDir /r "$TEMP\titan-core"
+        RMDir /r "$TEMP\titan-core-logs"
         RMDir /r "$TEMP\TitanCore"
         RMDir /r "$TEMP\com.TitanCore.app"
 

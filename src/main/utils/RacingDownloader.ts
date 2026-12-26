@@ -9,6 +9,7 @@ import { app } from 'electron'
 import { Db } from '../db'
 import { DownloadService } from '../services/DownloadService'
 import { ArchiveService } from './ArchiveService'
+import { isTlsCertError, probeTlsIssuer } from './systemTls'
 
 export interface RaceOptions {
   destPath: string            // 最终落盘绝对路径
@@ -65,54 +66,154 @@ export class RacingDownloader {
     fs.mkdirSync(raceDir, { recursive: true })
 
     const maxAttempts = 2
+    const BATCH_SIZE = 2
+    const HEDGE_DELAY_MS = 2000
+    const TTFB_TIMEOUT_MS = 10000
+    const ATTEMPT_TIMEOUT_MS = 40000
     let lastAttemptErrors: string[] = []
 
     try {
       for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         const controllers = urls.map(() => new AbortController())
         const mirrorErrors = new Array<string>(urls.length).fill('')
+        const mirrorTlsErrIndices: number[] = []
+        const ttfbTimedOut = new Array<boolean>(urls.length).fill(false)
         let attemptTimedOut = false
+        let settled = false
+        let nextBatchIdx = 0
+        let inFlightCount = 0
+        let failedCount = 0
+        let hedgeTimer: ReturnType<typeof setTimeout> | null = null
+        const launchedTasks: Promise<void>[] = []
+
+        const clearHedgeTimer = () => {
+          if (hedgeTimer) {
+            clearTimeout(hedgeTimer)
+            hedgeTimer = null
+          }
+        }
+
         const attemptTimer = setTimeout(() => {
           attemptTimedOut = true
+          clearHedgeTimer()
           controllers.forEach(c => c.abort())
-        }, 60000)
+        }, ATTEMPT_TIMEOUT_MS)
 
-        const raceOne = async (url: string, index: number): Promise<string> => {
-          const tmpPath = path.join(raceDir, `a${attempt}_part_${index}.tmp`)
-          try {
-            await this.streamToFile(url, tmpPath, controllers[index].signal)
-            if (controllers[index].signal.aborted) throw new Error('ABORTED')
-            await this.validateSmallFile(tmpPath, options)
-            if (controllers[index].signal.aborted) throw new Error('ABORTED')
-            return tmpPath
-          } catch (err: any) {
-            const canceledByDeadline = attemptTimedOut && (err?.code === 'ERR_CANCELED' || err?.message === 'ABORTED')
-            mirrorErrors[index] = `#${index + 1}:${canceledByDeadline ? 'TIMEOUT' : this.formatMirrorError(err)}`
-            throw err
+        const winnerTmp = await new Promise<string>((resolve, reject) => {
+          const scheduleNextBatch = () => {
+            clearHedgeTimer()
+            if (settled || attemptTimedOut || nextBatchIdx >= urls.length) return
+            hedgeTimer = setTimeout(() => {
+              hedgeTimer = null
+              launchNextBatch()
+            }, HEDGE_DELAY_MS)
           }
+
+          const launchOne = (url: string, index: number) => {
+            inFlightCount++
+            const tmpPath = path.join(raceDir, `a${attempt}_part_${index}.tmp`)
+            const task = (async () => {
+              try {
+                await this.streamToFile(url, tmpPath, controllers[index].signal, TTFB_TIMEOUT_MS, () => {
+                  ttfbTimedOut[index] = true
+                  controllers[index].abort()
+                })
+                if (controllers[index].signal.aborted || settled) throw new Error('ABORTED')
+                await this.validateSmallFile(tmpPath, options)
+                if (controllers[index].signal.aborted || settled) throw new Error('ABORTED')
+                if (!settled) {
+                  settled = true
+                  clearHedgeTimer()
+                  resolve(tmpPath)
+                }
+              } catch (err: any) {
+                if (!settled) {
+                  const canceledByDeadline = attemptTimedOut && (err?.code === 'ERR_CANCELED' || err?.message === 'ABORTED')
+                  const canceledByTtfb = ttfbTimedOut[index] && (err?.code === 'ERR_CANCELED' || err?.message === 'ABORTED')
+                  const formatted = (canceledByDeadline || canceledByTtfb) ? 'TIMEOUT' : this.formatMirrorError(err)
+                  if (!canceledByDeadline && !canceledByTtfb && isTlsCertError(err)) {
+                    mirrorTlsErrIndices.push(index)
+                  }
+                  mirrorErrors[index] = `#${index + 1}:${formatted}`
+                }
+                failedCount++
+                inFlightCount--
+                if (settled) return
+                if (attemptTimedOut) {
+                  if (inFlightCount === 0) {
+                    settled = true
+                    clearHedgeTimer()
+                    reject(new Error('ALL_FAILED'))
+                  }
+                } else if (nextBatchIdx < urls.length && inFlightCount === 0) {
+                  // Advance to the next tier immediately when all launched mirrors have failed
+                  clearHedgeTimer()
+                  launchNextBatch()
+                } else if (failedCount >= urls.length) {
+                  settled = true
+                  clearHedgeTimer()
+                  reject(new Error('ALL_FAILED'))
+                }
+              }
+            })()
+            launchedTasks.push(task)
+          }
+
+          const launchNextBatch = () => {
+            if (settled || attemptTimedOut || nextBatchIdx >= urls.length) return
+            const end = Math.min(nextBatchIdx + BATCH_SIZE, urls.length)
+            for (let i = nextBatchIdx; i < end; i++) {
+              launchOne(urls[i], i)
+            }
+            nextBatchIdx = end
+            if (nextBatchIdx < urls.length) {
+              scheduleNextBatch()
+            }
+          }
+
+          launchNextBatch()
+        }).catch(() => '')
+
+        clearHedgeTimer()
+        clearTimeout(attemptTimer)
+        controllers.forEach(c => c.abort())
+        // 关键：等待所有竞速任务分支完全退出，确保各分支流与文件句柄彻底释放
+        await Promise.allSettled(launchedTasks)
+
+        if (winnerTmp) {
+          await this.moveFileWithRetry(winnerTmp, options.destPath)
+          return options.destPath
         }
 
-        const raceTasks = urls.map((u, i) => raceOne(u, i))
-        let winnerTmp = ''
-        try {
-          winnerTmp = await Promise.any(raceTasks)
-        } catch {
+        if (attempt < maxAttempts) {
           lastAttemptErrors = mirrorErrors.filter(Boolean)
-          if (attempt < maxAttempts) {
-            await new Promise(r => setTimeout(r, 600))
-            continue
-          }
-          const summary = lastAttemptErrors.length > 0 ? lastAttemptErrors.join(', ') : 'UNKNOWN'
-          throw new Error(`ERR_RACE_ALL_FAILED:${summary}`)
-        } finally {
-          clearTimeout(attemptTimer)
-          controllers.forEach(c => c.abort())
-          // 关键：等待所有竞速任务分支完全退出，确保各分支流与文件句柄彻底释放
-          await Promise.allSettled(raceTasks)
+          await new Promise(r => setTimeout(r, 600))
+          continue
         }
 
-        await this.moveFileWithRetry(winnerTmp, options.destPath)
-        return options.destPath
+        // Only probe offending TLS issuers after all attempts fail so winning races have zero diagnostic overhead
+        if (mirrorTlsErrIndices.length > 0) {
+          const originProbes = new Map<string, Promise<string | null>>()
+          const diagTasks = mirrorTlsErrIndices.map(async (idx) => {
+            const rawUrl = urls[idx]
+            let key = rawUrl
+            try { key = new URL(rawUrl).origin } catch {}
+            let probe = originProbes.get(key)
+            if (!probe) {
+              probe = probeTlsIssuer(rawUrl)
+              originProbes.set(key, probe)
+            }
+            const diag = await probe
+            if (diag && mirrorErrors[idx]) {
+              mirrorErrors[idx] = `${mirrorErrors[idx]}[${diag}]`
+            }
+          })
+          await Promise.allSettled(diagTasks)
+        }
+
+        lastAttemptErrors = mirrorErrors.filter(Boolean)
+        const summary = lastAttemptErrors.length > 0 ? lastAttemptErrors.join(', ') : 'UNKNOWN'
+        throw new Error(`ERR_RACE_ALL_FAILED:${summary}`)
       }
 
       throw new Error(`ERR_RACE_ALL_FAILED:${lastAttemptErrors.join(', ') || 'UNKNOWN'}`)
@@ -290,17 +391,38 @@ export class RacingDownloader {
     })
   }
 
-  private static async streamToFile(url: string, dest: string, signal?: AbortSignal): Promise<void> {
-    const res = await axios({
-      url,
-      method: 'GET',
-      responseType: 'stream',
-      timeout: 30000,
-      maxRedirects: 8,
-      headers: { 'User-Agent': 'TitanCore/2.0/Nexus' },
-      signal,
-      validateStatus: s => s >= 200 && s < 300
-    })
+  private static async streamToFile(
+    url: string,
+    dest: string,
+    signal?: AbortSignal,
+    ttfbTimeoutMs?: number,
+    onTtfbTimeout?: () => void
+  ): Promise<void> {
+    let ttfbTimer: ReturnType<typeof setTimeout> | null = null
+    if (ttfbTimeoutMs && ttfbTimeoutMs > 0 && onTtfbTimeout) {
+      ttfbTimer = setTimeout(() => {
+        ttfbTimer = null
+        onTtfbTimeout()
+      }, ttfbTimeoutMs)
+    }
+    let res
+    try {
+      res = await axios({
+        url,
+        method: 'GET',
+        responseType: 'stream',
+        timeout: 40000,
+        maxRedirects: 8,
+        headers: { 'User-Agent': 'TitanCore/2.0/Nexus' },
+        signal,
+        validateStatus: s => s >= 200 && s < 300
+      })
+    } finally {
+      if (ttfbTimer) {
+        clearTimeout(ttfbTimer)
+        ttfbTimer = null
+      }
+    }
     const writer = fs.createWriteStream(dest)
     try {
       await pipeline(res.data, writer)

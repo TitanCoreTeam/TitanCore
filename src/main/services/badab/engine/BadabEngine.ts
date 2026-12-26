@@ -162,8 +162,8 @@ export class BadabEngine {
   private taxMissCount = 0
   // batch62：高阶包主意保底计数（连续未开出未解锁主意的高阶包数）
   private ideaPityCount = 0
-  private packQueues = new Map<string, string[]>()
-  private messHallStorages = new Map<string, StoredFoodItem[]>()
+  private packQueues = new Map<number, string[]>()
+  private messHallStorages = new Map<number, StoredFoodItem[]>()
   private groxAiStates = new Map<number, { hopTimer: number; milkTimer: number }>()
   private groxBreedTimer = 0
   // batch58：尸变倒计时可视化（秒；作业堆中暂停推进，与 batch18 语义一致）
@@ -187,7 +187,7 @@ export class BadabEngine {
     'produce_scrap', 'produce_stone', 'produce_titanium', 'build_rift_beacon'
   ])
 
-  private chestCoins = new Map<string, number>()
+  private chestCoins = new Map<number, number>()
   private packDeposited = new Map<number, number>()
   private lastTaxBannerValue = ''
   // batch14存档：Vue 侧附加状态（任务链等）提供者 + 读档后的附加状态缓存
@@ -433,22 +433,9 @@ export class BadabEngine {
         .fill({ color: 0x1c1206, alpha: 0.95 })
         .stroke({ width: 2, color: 0xf59e0b, alpha: 0.9 })
       this.shopLayer.addChild(taxG)
-      let l1: string, l2: string, l2Fill: string
-      if (taxShip) {
-        const t = taxShip.taxType || 'gold'
-        const paid = taxShip.taxPaid ?? 0
-        const target = taxShip.taxTarget ?? 0
-        const done = paid >= target
-        l1 = done ? '★ 什一税已备齐' : '⚡ 什一税征收中'
-        if (t === 'gold') l2 = `🪙 金币 × ${target}`
-        else if (t === 'population') l2 = `🧑 人口 × ${target}`
-        else l2 = `🧬 基因种子 × ${target}`
-        l2Fill = done ? '#6ee7b7' : '#fbbf24'
-      } else {
-        l1 = '⚡ 帝国什一税舰队'
-        l2 = `${muTax} 年后抵达`
-        l2Fill = '#fbbf24'
-      }
+      const l1 = '⚡ 帝国什一税舰队'
+      const l2 = `${muTax} 年后抵达`
+      const l2Fill = '#fbbf24'
       const t1 = new Text({ text: l1, style: new TextStyle({ fontFamily: PC_FONT_FAMILY, fontSize: F_PLATE, fill: '#fcd34d', fontWeight: '900' }) })
       t1.anchor.set(0.5, 0)
       t1.position.set(taxX + TAX_TILE_W / 2, SELL_Y + 20)
@@ -2182,7 +2169,7 @@ export class BadabEngine {
       this.onSisterWarn?.()
     }
     const whisperBand: 0 | 1 | 2 | 3 = this.corruption > 60 ? 3 : this.corruption > 40 ? 2 : this.corruption > 20 ? 1 : 0
-    if (whisperBand > 0) this.onDemonWhisper?.(whisperBand)
+    if (whisperBand > 0) this.onDemonWhisper?.(whisperBand as 1 | 2 | 3)
     if (this.month % TAX_CYCLE_YEARS === 0) {
       this.onTaxReminder?.(Math.min(this.taxMissCount, 3) as 0 | 1 | 2 | 3)
     }
@@ -2395,6 +2382,7 @@ export class BadabEngine {
         cultistUid: uidMap.get(p.cultistUid) ?? p.cultistUid
       }))
       this.combat.restoreCombat({
+        flagshipPending: Boolean(combatData.flagshipPending),
         corruptionLineTriggered: combatData.corruptionLineTriggered,
         corruptionCountdownMonths: combatData.corruptionCountdownMonths ?? 0,
         expeditions: remappedExpeditions,
@@ -2865,7 +2853,7 @@ export class BadabEngine {
     this.packTextures.clear()
 
     if (this.app) {
-      this.app.destroy(true, { children: true })
+      this.app.destroy(true, { children: true, texture: true, textureSource: true })
       this.app = null
     }
     this.delayed.clear()

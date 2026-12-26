@@ -12,7 +12,7 @@ export const useSearchStore = defineStore('search', () => {
   const hasSearched = ref(false)
   const searchResults = ref<any[]>([])
   const currentError = ref<SearchErrorType>('NONE')
-  const radarRules = ref<{ red: string[]; online: string[]; yellow: string[] }>({ red: [], online: [], yellow: [] })
+  const radarRules = ref<{ red: string[]; online: string[]; yellow: string[]; trainer: string[] }>({ red: [], online: [], yellow: [], trainer: [] })
   const lastKeyword = ref('')
   const autoOpenItem = ref<any>(null)
 
@@ -22,20 +22,41 @@ export const useSearchStore = defineStore('search', () => {
   }>({ protocol: {}, direct: {} })
 
   let isRadarInitializing = false
+  let radarListenerBound = false
+  const hasCloudRadar = ref(false)
+
+  const applyRadarRules = (raw: any) => {
+    let rules = raw
+    if (typeof rules === 'string') {
+      try { rules = JSON.parse(rules) } catch {}
+    }
+    if (rules && typeof rules === 'object') {
+      const redArr = Array.isArray(rules.red) ? rules.red.map((x: any) => String(x).trim()).filter(Boolean) : []
+      const onlineArr = Array.isArray(rules.online) ? rules.online.map((x: any) => String(x).trim()).filter(Boolean) : []
+      const yellowArr = Array.isArray(rules.yellow) ? rules.yellow.map((x: any) => String(x).trim()).filter(Boolean) : []
+      const trainerArr = Array.isArray(rules.trainer) ? rules.trainer.map((x: any) => String(x).trim()).filter(Boolean) : []
+      radarRules.value = { red: redArr, online: onlineArr, yellow: yellowArr, trainer: trainerArr }
+      if (redArr.length > 0 || onlineArr.length > 0 || yellowArr.length > 0 || trainerArr.length > 0) {
+        hasCloudRadar.value = true
+      }
+    }
+  }
+
+  const bindRadarUpdateListener = () => {
+    if (radarListenerBound || !window.electron?.on) return
+    radarListenerBound = true
+    window.electron.on('radar:rules-updated', (payload: any) => {
+      applyRadarRules(payload)
+    })
+  }
+
   const initRadar = async () => {
+    bindRadarUpdateListener()
     if (isRadarInitializing) return
     isRadarInitializing = true
     try {
-      let rules = await window.electron.invoke('sys:get-config', 'radar_denuvo_rules')
-      if (typeof rules === 'string') {
-        try { rules = JSON.parse(rules) } catch {}
-      }
-      if (rules && typeof rules === 'object') {
-        const redArr = Array.isArray(rules.red) ? rules.red.map((x: any) => String(x).trim()).filter(Boolean) : []
-        const onlineArr = Array.isArray(rules.online) ? rules.online.map((x: any) => String(x).trim()).filter(Boolean) : []
-        const yellowArr = Array.isArray(rules.yellow) ? rules.yellow.map((x: any) => String(x).trim()).filter(Boolean) : []
-        radarRules.value = { red: redArr, online: onlineArr, yellow: yellowArr }
-      }
+      const rules = await window.electron.invoke('sys:get-config', 'radar_denuvo_rules')
+      applyRadarRules(rules)
     } catch (e) {
       console.error('[SearchStore] 无法加载雷达规则:', e)
     } finally {
@@ -83,6 +104,7 @@ export const useSearchStore = defineStore('search', () => {
   // 统一解析 AppID 辅助函数
   const extractAppId = (item: any): string => {
     if (item.app_id) return String(item.app_id)
+    if (item.target_id && /^\d+$/.test(String(item.target_id).trim())) return String(item.target_id).trim()
     if (item.meta?.target_id) return String(item.meta.target_id)
     if (item.meta_json) {
       try {
@@ -151,11 +173,12 @@ export const useSearchStore = defineStore('search', () => {
 
   const checkRadarStatus = (appIdOrId: string | number): 'red' | 'online' | 'yellow' | 'safe' => {
     if (!appIdOrId) return 'safe'
+    bindRadarUpdateListener()
     const rawClean = String(appIdOrId).replace(/^(steam_gate_|titan_protocol_|game_|patch_)/, '').trim()
     const m = rawClean.match(/(\d{3,10})/)
     const cleanId = m ? m[1] : rawClean
 
-    if (radarRules.value.red.length === 0 && radarRules.value.online.length === 0 && radarRules.value.yellow.length === 0) {
+    if (!hasCloudRadar.value) {
       initRadar().catch(() => {})
     }
 
@@ -166,8 +189,24 @@ export const useSearchStore = defineStore('search', () => {
 
     if (redList.includes(cleanId)) return 'red'
     if (onlineList.includes(cleanId)) return 'online'
-    if (yellowList.includes(cleanId) || fallbackYellow.includes(cleanId)) return 'yellow'
+    if (yellowList.includes(cleanId)) return 'yellow'
+    if (!hasCloudRadar.value && fallbackYellow.includes(cleanId)) return 'yellow'
     return 'safe'
+  }
+
+  // Independent check so exclusive trainers can coexist with red/online/yellow radar flags.
+  const hasTrainer = (appIdOrId: string | number): boolean => {
+    if (!appIdOrId) return false
+    bindRadarUpdateListener()
+    const rawClean = String(appIdOrId).replace(/^(steam_gate_|titan_protocol_|game_|patch_|trainer_)/, '').trim()
+    const m = rawClean.match(/(\d{3,10})/)
+    const cleanId = m ? m[1] : rawClean
+
+    if (!hasCloudRadar.value) {
+      initRadar().catch(() => {})
+    }
+
+    return radarRules.value.trainer.includes(cleanId)
   }
 
   return {
@@ -182,6 +221,7 @@ export const useSearchStore = defineStore('search', () => {
     doSearch,
     initRadar,
     checkRadarStatus,
+    hasTrainer,
     clearSearch,
     clearErrorState,
     setCachedLinks,

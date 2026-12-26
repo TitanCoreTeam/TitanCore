@@ -1,21 +1,31 @@
 <template>
-  <div class="p-4 rounded-lg border flex flex-col gap-3 transition-colors"
+  <div class="p-4 rounded-lg border flex flex-col gap-3 h-full justify-between transition-colors"
     :class="currentTheme === 'paper'
       ? 'bg-[#fffdf7] border-[#5a4e38]/15 text-[#353024]'
       : currentTheme === 'anime' 
       ? 'bg-pink-50/40 border-pink-200/70 text-[#1e192b]' 
       : (currentTheme === 'minimal' ? 'bg-white/5 border-white/15 text-white' : 'bg-white/[0.02] border-white/5 text-white')"
   >
-    <div class="flex items-center justify-between">
-      <span class="text-sm font-bold flex items-center gap-2" :class="currentTheme === 'paper' ? 'text-[#353024]' : currentTheme === 'anime' ? 'text-[#1e192b]' : 'text-white'">
-        {{ tool.icon }} {{ t(tool.nameKey) }}
-      </span>
-      <span class="text-[10px] font-bold tracking-widest px-2 py-0.5 rounded border"
-        :class="installed 
-          ? (currentTheme === 'paper' ? 'text-[#3f5b32] border-[#c7d8b8] bg-[#eef4e8]' : currentTheme === 'anime' ? 'text-pink-600 border-pink-300 bg-pink-100' : (currentTheme === 'minimal' ? 'text-white border-white/25 bg-white/10' : 'text-[#00f3ff] border-[#00f3ff]/30 bg-[#00f3ff]/5'))
-          : (currentTheme === 'paper' ? 'text-[#6b6251] border-[#5a4e38]/15 bg-[#f6f0e1]' : currentTheme === 'anime' ? 'text-slate-400 border-slate-200 bg-slate-50' : 'text-zinc-500 border-white/10 bg-white/5')">
-        {{ installed ? t('settings.exp.tools.installed') : t('settings.exp.tools.notInstalled') }}
-      </span>
+    <div class="flex flex-col gap-2">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[15px] font-bold flex items-center gap-2 min-w-0" :class="currentTheme === 'paper' ? 'text-[#353024]' : currentTheme === 'anime' ? 'text-[#1e192b]' : 'text-white'">
+          <span class="truncate">{{ tool.icon }} {{ t(tool.nameKey) }}</span>
+          <span v-if="installed && version" class="text-[10px] font-mono px-1.5 py-0.5 rounded shrink-0"
+            :class="currentTheme === 'paper' ? 'bg-[#f6f0e1] text-[#6b6251]' : currentTheme === 'anime' ? 'bg-pink-50 text-pink-500' : 'bg-white/10 text-zinc-300'">
+            v{{ version }}
+          </span>
+        </span>
+        <span class="text-[11px] font-bold tracking-wider px-2.5 py-0.5 rounded border shrink-0"
+          :class="installed 
+            ? (currentTheme === 'paper' ? 'text-[#3f5b32] border-[#c7d8b8] bg-[#eef4e8]' : currentTheme === 'anime' ? 'text-pink-600 border-pink-300 bg-pink-100' : (currentTheme === 'minimal' ? 'text-white border-white/25 bg-white/10' : 'text-[#00f3ff] border-[#00f3ff]/30 bg-[#00f3ff]/5'))
+            : (currentTheme === 'paper' ? 'text-[#6b6251] border-[#5a4e38]/15 bg-[#f6f0e1]' : currentTheme === 'anime' ? 'text-slate-400 border-slate-200 bg-slate-50' : 'text-zinc-500 border-white/10 bg-white/5')">
+          {{ installed ? t('settings.exp.tools.installed') : t('settings.exp.tools.notInstalled') }}
+        </span>
+      </div>
+      <p v-if="tool.subtitleKey" class="text-[13px] leading-relaxed"
+        :class="currentTheme === 'paper' ? 'text-[#5c5343]' : currentTheme === 'anime' ? 'text-slate-600' : 'text-zinc-300/85'">
+        {{ t(tool.subtitleKey) }}
+      </p>
     </div>
 
     <!-- fix50: 显示/隐藏 —— 仅当工具定义了 prefKey 时渲染 (DLC 管理需要，ASF 挂卡仅在实验功能内运行故隐藏此行) -->
@@ -34,7 +44,7 @@
       </button>
     </div>
 
-    <div class="grid grid-cols-3 gap-2">
+    <div class="grid grid-cols-3 gap-2 mt-auto pt-1">
       <button type="button" @click="doLaunch" :disabled="busy || !installed"
         class="h-8 rounded text-xs font-bold tracking-wider border transition-all disabled:opacity-40"
         :class="currentTheme === 'paper'
@@ -80,8 +90,9 @@ const props = defineProps<{ tool: ToolDef }>()
 
 const visible = ref(false)
 const installed = ref(false)
+const version = ref('')
 const busy = ref(false)
-const busyKind = ref<'install' | 'uninstall' | ''>('')
+const busyKind = ref<'install' | 'uninstall' | 'launch' | ''>('')
 let offChanged: (() => void) | null = null
 
 // 状态自愈探测: 即使关闭弹窗再重开，也能实时获取主进程中的进行中任务状态，绝不重复触发下载
@@ -91,8 +102,10 @@ async function refreshStatus() {
       installed?: boolean
       installing?: boolean
       uninstalling?: boolean
+      version?: string
     }
     installed.value = !!st?.installed
+    version.value = st?.version || ''
     if (st?.installing) {
       busy.value = true
       busyKind.value = 'install'
@@ -119,8 +132,16 @@ async function toggleVisible() {
 }
 
 async function doLaunch() {
-  const res = await window.electron.invoke('tools:launch', props.tool.id) as { success?: boolean; error?: string }
-  if (!res?.success) tcToast(t('settings.exp.tools.launchFail', { error: res?.error || 'UNKNOWN' }), '', 'error')
+  busy.value = true
+  busyKind.value = 'launch'
+  try {
+    const res = await window.electron.invoke('tools:launch', props.tool.id) as { success?: boolean; error?: string }
+    if (!res?.success) {
+      tcToast(t('settings.exp.tools.launchFail', { error: res?.error || 'UNKNOWN' }), '', 'error')
+    }
+  } finally {
+    await refreshStatus()
+  }
 }
 
 async function doInstall() {
@@ -168,9 +189,7 @@ onMounted(async () => {
   // 跨组件事件广播联动: 主进程完成下载或卸载时主动通知恢复组件
   offChanged = window.electron.on('tools:changed', (payload: { toolId?: string; installed?: boolean }) => {
     if (payload?.toolId === props.tool.id) {
-      installed.value = !!payload?.installed
-      busy.value = false
-      busyKind.value = ''
+      refreshStatus()
     }
   })
 })

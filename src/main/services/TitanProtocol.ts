@@ -9,8 +9,10 @@ import { Db } from '../db';
 import { ArchiveService } from '../utils/ArchiveService';
 import { RacingDownloader } from '../utils/RacingDownloader';
 import { WinNative } from '../utils/winNative';
+import { LruMap } from '../utils/LruMap';
 import { DepotKeyService } from './DepotKeyService'; 
 import { ModeSwitchService } from './ModeSwitchService'
+import { SteamLaunchService } from './SteamLaunchService'
 import { CloudSaveService } from './CloudSaveService';
 import { PatternSyncService } from './PatternSyncService';
 import { DepotHealerService } from './DepotHealerService';
@@ -569,7 +571,7 @@ export class TitanProtocol {
     ]);
 
     // 内存级 Lua 状态高速缓存：以文件 mtimeMs + size 为指纹，3000 个 .lua 重复检测耗时 < 2ms，文件一旦被外部修改立即感知
-    private static luaAutoUpdateCache = new Map<string, { mtimeMs: number; size: number; autoUpdate: boolean }>();
+    private static luaAutoUpdateCache = new LruMap<string, { mtimeMs: number; size: number; autoUpdate: boolean }>(500);
 
     /**
      * 判断指定 AppID 是否属于【黄牌】游戏（仅黄牌默认关闭自动更新，红牌及普通游戏默认开启更新）
@@ -584,6 +586,26 @@ export class TitanProtocol {
             }
         } catch {}
         return this.DEFAULT_YELLOW_APPIDS.has(cleanId);
+    }
+
+    /**
+     * Check whether a game's .lua deployment file exists on disk (active root or legacy Steam root).
+     * Returns undefined when neither root can be resolved (e.g. classic mode before Steam detection).
+     */
+    static hasLuaFile(steamPath: string, appId: string): boolean | undefined {
+        const cleanId = String(appId).replace(/^steam_gate_/, '').trim();
+        if (!/^\d+$/.test(cleanId)) return undefined;
+        const activeRoot = ModeSwitchService.getActiveRoot(steamPath);
+        if (!activeRoot && !steamPath) return undefined;
+
+        const pluginDirName = this.PLUGIN_DIR_NAME_OST;
+        if (activeRoot && fs.existsSync(path.join(activeRoot, 'config', pluginDirName, `${cleanId}.lua`))) {
+            return true;
+        }
+        if (steamPath && fs.existsSync(path.join(steamPath, 'config', pluginDirName, `${cleanId}.lua`))) {
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -962,7 +984,7 @@ export class TitanProtocol {
         if (this.prefetchingPromise) return this.prefetchingPromise;
         this.prefetchingPromise = (async () => {
             if (!remoteConfig || !remoteConfig.success) return false;
-            if (this.hasActiveDeployment() || ModeSwitchService.isBusy()) return false;
+            if (this.hasActiveDeployment() || ModeSwitchService.isBusy() || SteamLaunchService.isBusy()) return false;
 
             const toolsDir = ModeSwitchService.toolsDir;
             const expectedVersion = Number(remoteConfig.engine_version || 0);
@@ -991,7 +1013,7 @@ export class TitanProtocol {
                     label: 'LABEL_TOOL_PACK_PREFETCH',
                     expectedSha256: expectedSha256 || undefined
                 });
-                if (this.hasActiveDeployment() || ModeSwitchService.isBusy()) {
+                if (this.hasActiveDeployment() || ModeSwitchService.isBusy() || SteamLaunchService.isBusy()) {
                     return false;
                 }
                 const prevMeta = this.readToolsVersionMeta(toolsDir);
@@ -1172,7 +1194,7 @@ export class TitanProtocol {
     }
 
     static async deploy(steamPath: string, config: ProtocolConfig, engine: 'ost' = 'ost'): Promise<ProtocolResult> {
-        if (!config.allow_during_mode_switch && ModeSwitchService.isBusy()) {
+        if (!config.allow_during_mode_switch && (ModeSwitchService.isBusy() || SteamLaunchService.isBusy())) {
             this.broadcast(0, 'protocol.STATUS_MODE_SWITCHING', 'error');
             return { success: false, msg: 'MODE_SWITCHING' };
         }

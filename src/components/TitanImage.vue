@@ -6,6 +6,7 @@
     :class="show ? 'opacity-100' : 'opacity-0'"
     @load="onLoad"
     @error="handleError"
+    loading="lazy"
     decoding="async"
     draggable="false"
   />

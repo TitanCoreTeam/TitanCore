@@ -95,7 +95,7 @@ const containerClass = computed(() => {
     return 'max-w-3xl w-full bg-white/95 border-2 border-[#ffc2d9] rounded-3xl shadow-[0_20px_60px_rgba(255,140,185,0.22)] text-[#4a3240] p-7 relative overflow-hidden'
   }
   if (currentTheme.value === 'minimal') {
-    return 'max-w-3xl w-full bg-[#0e1526]/78 border border-white/20 rounded-3xl shadow-[0_28px_70px_rgba(0,0,0,0.68),inset_0_1.5px_1px_rgba(255,255,255,0.38)] text-[#f4f8ff] backdrop-blur-3xl p-7 relative overflow-hidden'
+    return 'max-w-3xl w-full bg-[#0e1526]/95 border border-white/20 rounded-3xl shadow-[0_16px_36px_rgba(0,0,0,0.68),inset_0_1.5px_1px_rgba(255,255,255,0.38)] text-[#f4f8ff] p-7 relative overflow-hidden'
   }
   return 'max-w-3xl w-full bg-[#0c0d12]/95 border border-white/10 shadow-[0_16px_48px_rgba(0,0,0,0.85)] text-white p-7 relative overflow-hidden'
 })
@@ -248,7 +248,6 @@ async function toggle(key: string) {
       }
       const readyVersion = res.version || '1.0.0'
 
-      ;(window as any).__titanFmvCheckedThisSession = true
       fmvInstalledVersion.value = readyVersion || '1.0.0'
       prefEnableFmvEngine.value = true
       await window.electron.invoke('sys:set-config', key, true)

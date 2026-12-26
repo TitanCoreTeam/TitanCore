@@ -5,10 +5,10 @@
     @click="handleClick"
     title="戳戳我看板娘~"
   >
-    <!-- 头顶与周围闪烁樱花与小星光 -->
-    <div class="absolute -top-1 -left-1 text-[#ff7eb3] opacity-85 animate-twinkle pointer-events-none text-sm">🌸</div>
-    <div class="absolute top-9 -left-3 text-[#ffa6cc] opacity-75 animate-twinkle pointer-events-none text-xs" style="animation-delay: 0.8s;">✦</div>
-    <div class="absolute top-2 right-1 text-[#f472b6] opacity-80 animate-twinkle pointer-events-none text-xs" style="animation-delay: 1.5s;">✧</div>
+    <!-- 头顶与周围静态樱花与小星光 -->
+    <div class="mascot-star-shimmer absolute -top-1 -left-1 text-[#ff7eb3] pointer-events-none text-sm" style="animation-delay: 0s;">🌸</div>
+    <div class="mascot-star-shimmer absolute top-9 -left-3 text-[#ffa6cc] pointer-events-none text-xs" style="animation-delay: 1.1s;">✦</div>
+    <div class="mascot-star-shimmer absolute top-2 right-1 text-[#f472b6] pointer-events-none text-xs" style="animation-delay: 2.1s;">✧</div>
 
     <!-- 点击冒出的爱心花瓣小粒子 -->
     <Transition name="heart-pop">
@@ -24,7 +24,7 @@
 
     <!-- 萌系果冻对话气泡（唯一气泡，消除侧栏双气泡重叠） -->
     <div 
-      class="mascot-bubble absolute -top-6 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1 rounded-full bg-gradient-to-b from-white to-[#fff2f7] text-[#613952] text-[11.5px] font-bold font-sans shadow-[0_6px_16px_rgba(255,133,179,0.28),inset_0_1px_0_#ffffff] border-[1.5px] border-[#ffc4dc] flex items-center gap-1.5 backdrop-blur-md transition-all duration-300 pointer-events-none whitespace-nowrap"
+      class="mascot-bubble absolute -top-6 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1 rounded-full bg-gradient-to-b from-white to-[#fff2f7] text-[#613952] text-[11.5px] font-bold font-sans shadow-[0_6px_16px_rgba(255,133,179,0.28),inset_0_1px_0_#ffffff] border-[1.5px] border-[#ffc4dc] flex items-center gap-1.5 transition-all duration-300 pointer-events-none whitespace-nowrap"
       :class="{ 'scale-105 border-[#ff7eb3] text-[#d63b7c] shadow-[0_8px_20px_rgba(255,126,179,0.38)]': isHappy }"
     >
       <span class="w-1.5 h-1.5 rounded-full bg-[#ff7eb3] shadow-[0_0_6px_#ff7eb3]"></span>
@@ -42,7 +42,7 @@
       <img 
         :src="baseIdleImg" 
         alt="mascot-base" 
-        class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10 drop-shadow-[0_8px_16px_rgba(235,130,175,0.22)]"
+        class="absolute inset-0 w-full h-full object-contain pointer-events-none z-10"
       />
 
       <!-- 2. 自然眨眼阶段 1：半闭眼过渡贴片 -->
@@ -70,18 +70,22 @@
       />
     </div>
 
-    <!-- 底部樱粉果冻软垫光晕 -->
-    <div class="absolute -bottom-1.5 w-28 h-3.5 bg-[#ff9ec7]/35 blur-md rounded-full pointer-events-none"></div>
+    <!-- 底部樱粉果冻软垫光晕 (无滤镜径向渐变) -->
+    <div
+      class="absolute -bottom-1.5 w-28 h-3.5 rounded-full pointer-events-none"
+      :class="{ 'mascot-shadow-breath': !isHappy }"
+      style="background: radial-gradient(ellipse at center, rgba(255, 158, 199, 0.38) 0%, transparent 72%);"
+    ></div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue'
 
-import baseIdleImg from '../assets/kanbanniang/01_base_idle.png'
-import blinkHalfImg from '../assets/kanbanniang/04_blink_half.png'
-import blinkClosedImg from '../assets/kanbanniang/05_blink_closed.png'
-import clickHappyImg from '../assets/kanbanniang/06_click_happy.png'
+import baseIdleImg from '../assets/kanbanniang/01_base_idle.webp'
+import blinkHalfImg from '../assets/kanbanniang/04_blink_half.webp'
+import blinkClosedImg from '../assets/kanbanniang/05_blink_closed.webp'
+import clickHappyImg from '../assets/kanbanniang/06_click_happy.webp'
 
 const blinkStage = ref<0 | 1 | 2>(0)
 const isHappy = ref(false)
@@ -110,7 +114,7 @@ const scheduleNextBlink = () => {
   if (blinkTimer) clearTimeout(blinkTimer)
   const delay = 3200 + Math.random() * 2400
   blinkTimer = setTimeout(() => {
-    if (!isHappy.value) {
+    if (!isHappy.value && !document.hidden && document.hasFocus()) {
       triggerBlink()
     } else {
       scheduleNextBlink()
@@ -190,15 +194,6 @@ onUnmounted(() => {
   .mascot-container {
     width: 184px;
   }
-}
-
-@keyframes mascotFloat {
-  0%, 100% { transform: translateY(0px); }
-  50% { transform: translateY(-4px); }
-}
-
-.mascot-float {
-  animation: mascotFloat 3.6s ease-in-out infinite;
 }
 
 @keyframes mascotBounce {

@@ -291,7 +291,7 @@ const T = computed(() => {
   }
   if (currentTheme.value === 'minimal') {
     return {
-      modal: 'max-w-2xl w-[92vw] max-h-[85vh] bg-[#0b101b]/95 border border-white/20 rounded-2xl shadow-[0_28px_70px_rgba(0,0,0,0.8)] text-[#f4f8ff] backdrop-blur-3xl p-0 relative overflow-hidden flex flex-col',
+      modal: 'max-w-2xl w-[92vw] max-h-[85vh] bg-[#0b101b]/95 border border-white/20 rounded-2xl shadow-[0_16px_36px_rgba(0,0,0,0.72)] text-[#f4f8ff] p-0 relative overflow-hidden flex flex-col',
       topGlow: 'bg-gradient-to-r from-transparent via-white/55 to-transparent',
       headerBg: 'border-white/10 bg-white/[0.03]',
       footerBg: 'border-white/10 bg-white/[0.03]',

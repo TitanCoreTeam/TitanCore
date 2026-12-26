@@ -5,7 +5,12 @@ import tls from 'tls'
 import crypto from 'crypto'
 import fs from 'fs'
 import path from 'path'
-import { execSync } from 'child_process'
+import { execFile } from 'child_process'
+import { promisify } from 'util'
+import { WinNative } from '../utils/winNative'
+import { LruMap } from '../utils/LruMap'
+
+const execFileAsync = promisify(execFile)
 import { ModeSwitchService } from './ModeSwitchService'
 import { ToolService } from './ToolService'
 
@@ -89,7 +94,7 @@ export class ElectronProxyService {
   private static server: http.Server | null = null
   private static port = 0
   private static keyPair: { privateKey: string; publicKeyDer: Buffer } | null = null
-  private static certCache = new Map<string, { key: string; cert: string }>()
+  private static certCache = new LruMap<string, { key: string; cert: string }>(64)
   private static activeAppId = ''
   private static isSuspectedFmv = false
   private static cachedDeviceId = ''
@@ -241,35 +246,71 @@ export class ElectronProxyService {
     return pair
   }
 
+  private static systemProxyCache: { value: { host: string; port: number } | null; expiresAt: number } | null = null
+  private static systemProxyInFlight: Promise<{ host: string; port: number } | null> | null = null
+  private static readonly SYSTEM_PROXY_CACHE_TTL_MS = 4000
+
   /**
-   * 读取系统代理设置（若用户开启了本地代理如 127.0.0.1:10808，则上游转发自动走系统代理）
+   * 读取系统代理设置（带 4s TTL 缓存与并发去重，避免每次上游连接重复拉起 reg.exe）
    */
-  private static getSystemProxy(): { host: string; port: number } | null {
+  private static async getSystemProxy(): Promise<{ host: string; port: number } | null> {
+    const now = Date.now()
+    if (this.systemProxyCache && now < this.systemProxyCache.expiresAt) {
+      return this.systemProxyCache.value
+    }
+    if (this.systemProxyInFlight) {
+      return this.systemProxyInFlight
+    }
+
+    const queryPromise = (async (): Promise<{ host: string; port: number } | null> => {
+      try {
+        const subKey = 'Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'
+        let proxyEnabled: boolean
+        const nativeDword = WinNative.regReadDword('HKCU', subKey, 'ProxyEnable')
+        if (nativeDword !== null) {
+          proxyEnabled = nativeDword === 1
+        } else {
+          const { stdout: enabledOut } = await execFileAsync(
+            'reg.exe',
+            ['query', `HKCU\\${subKey}`, '/v', 'ProxyEnable'],
+            { encoding: 'utf8', windowsHide: true, timeout: 2000 }
+          )
+          proxyEnabled = /0x1\b/i.test(enabledOut)
+        }
+        if (!proxyEnabled) return null
+        let raw = (WinNative.regReadString('HKCU', subKey, 'ProxyServer') || '').trim()
+        if (!raw && !WinNative.getNativeModule()) {
+          const { stdout: serverOut } = await execFileAsync(
+            'reg.exe',
+            ['query', `HKCU\\${subKey}`, '/v', 'ProxyServer'],
+            { encoding: 'utf8', windowsHide: true, timeout: 2000 }
+          )
+          const m = /ProxyServer\s+REG_SZ\s+([^\r\n]+)/i.exec(serverOut)
+          if (!m) return null
+          raw = m[1].trim()
+        }
+        if (raw.includes('=')) {
+          const httpsMatch = /https=([^;]+)/i.exec(raw) || /http=([^;]+)/i.exec(raw)
+          if (!httpsMatch) return null
+          raw = httpsMatch[1].trim()
+        }
+        const [h, pStr] = raw.split(':')
+        const p = Number(pStr)
+        if (h && p > 0 && p !== this.port) {
+          return { host: h, port: p }
+        }
+      } catch {}
+      return null
+    })()
+
+    this.systemProxyInFlight = queryPromise
     try {
-      const enabledOut = execSync(
-        'reg query "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings" /v ProxyEnable',
-        { encoding: 'utf8', windowsHide: true }
-      )
-      if (!/0x1\b/i.test(enabledOut)) return null
-      const serverOut = execSync(
-        'reg query "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings" /v ProxyServer',
-        { encoding: 'utf8', windowsHide: true }
-      )
-      const m = /ProxyServer\s+REG_SZ\s+([^\r\n]+)/i.exec(serverOut)
-      if (!m) return null
-      let raw = m[1].trim()
-      if (raw.includes('=')) {
-        const httpsMatch = /https=([^;]+)/i.exec(raw) || /http=([^;]+)/i.exec(raw)
-        if (!httpsMatch) return null
-        raw = httpsMatch[1].trim()
-      }
-      const [h, pStr] = raw.split(':')
-      const p = Number(pStr)
-      if (h && p > 0 && p !== this.port) {
-        return { host: h, port: p }
-      }
-    } catch {}
-    return null
+      const value = await queryPromise
+      this.systemProxyCache = { value, expiresAt: Date.now() + this.SYSTEM_PROXY_CACHE_TTL_MS }
+      return value
+    } finally {
+      this.systemProxyInFlight = null
+    }
   }
 
   private static shouldSkipMitm(host: string): boolean {
@@ -286,8 +327,8 @@ export class ElectronProxyService {
     )
   }
 
-  private static connectUpstreamSocket(targetHost: string, targetPort: number): Promise<net.Socket> {
-    const sysProxy = this.getSystemProxy()
+  private static async connectUpstreamSocket(targetHost: string, targetPort: number): Promise<net.Socket> {
+    const sysProxy = await this.getSystemProxy()
     if (!sysProxy) {
       return new Promise((resolve, reject) => {
         const sock = net.connect(targetPort, targetHost, () => resolve(sock))
@@ -346,7 +387,10 @@ export class ElectronProxyService {
           headers: forwardHeaders,
           createConnection: () => {
             if (!isHttps) return rawSock
-            return tls.connect({ socket: rawSock, servername: host, rejectUnauthorized: false })
+            return tls.connect({
+              socket: rawSock,
+              servername: net.isIP(host) ? undefined : host
+            })
           }
         }
 

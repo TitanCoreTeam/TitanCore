@@ -3,16 +3,28 @@
     <Transition name="modal">
       <div
         v-if="isOpen && resource"
-        class="fixed inset-0 z-[999] flex items-center justify-center p-4 backdrop-blur-md"
+        class="fixed inset-0 z-[999] flex items-center justify-center p-4"
         :class="T.backdrop"
         @click.self="handleBackdropClick"
       >
         <div
-          class="w-[min(94vw,max(66rem,50vw),80rem)] h-[86vh] max-h-[920px] flex flex-col overflow-hidden relative animate-scale-in transition-all duration-300"
+          class="w-[min(94vw,max(66rem,50vw),80rem)] max-h-[84vh] min-h-[400px] flex flex-col overflow-hidden relative animate-scale-in transition-all duration-300"
           :class="T.shell"
         >
           <!-- Top accent hairline -->
           <div class="absolute inset-x-0 top-0 h-[2px] pointer-events-none z-50 transition-all duration-300" :class="T.topLine"></div>
+
+          <!-- Full-bleed vertical poster underlying background with seamless multi-stop fade -->
+          <div class="absolute inset-0 z-0 pointer-events-none overflow-hidden">
+            <TitanImage
+              :id="gameId || ''"
+              :src="coverUrl"
+              class="w-full h-full object-cover object-[50%_20%] transition-transform duration-700"
+              :class="T.heroImgClass"
+              alt=""
+            />
+            <div class="absolute inset-0 transition-colors duration-300" :style="fullBleedScrimStyle"></div>
+          </div>
 
           <!-- Close button (disabled while deploying) -->
           <button
@@ -27,25 +39,13 @@
             </svg>
           </button>
 
-          <!-- Full-bleed Wide Hero Banner + Bottom-Right Vote Capsule -->
-          <div class="relative h-[clamp(11.5rem,17.5vh,14rem)] shrink-0 overflow-hidden group" :class="T.heroBg">
-            <TitanImage
-              :id="gameId || ''"
-              :src="coverUrl"
-              class="absolute inset-0 w-full h-full object-cover object-top transition-transform duration-700 group-hover:scale-105"
-              :class="T.heroImgClass"
-              :alt="props.title || ''"
-            />
-            <div class="absolute inset-0 transition-colors duration-300" :class="T.heroOverlay"></div>
-
+          <!-- Seamless Transparent Header Area + Bottom-Right Vote Capsule -->
+          <div class="relative h-[clamp(9.75rem,15.5vh,12.25rem)] shrink-0 z-10">
             <div class="absolute bottom-5 left-8 right-8 lg:left-10 lg:right-10 flex items-end justify-between gap-6 z-10">
               <div class="min-w-0 flex-1">
-                <div v-if="radarStatus === 'red' || radarStatus === 'online'" class="flex flex-wrap items-center gap-2.5 mb-2.5">
-                  <span v-if="radarStatus === 'red'" class="text-sm font-mono tracking-wider px-3 py-0.5 border font-bold" :class="T.badgeDanger">
+                <div v-if="radarStatus === 'red'" class="flex flex-wrap items-center gap-2.5 mb-2.5">
+                  <span class="text-sm font-mono tracking-wider px-3 py-0.5 border font-bold" :class="T.badgeDanger">
                     DENUVO PROTECTED
-                  </span>
-                  <span v-else-if="radarStatus === 'online'" class="text-sm font-mono tracking-wider px-3 py-0.5 border font-bold" :class="T.badgeWarn">
-                    ONLINE REQUIRED
                   </span>
                 </div>
                 <h1 class="text-2xl md:text-3xl lg:text-[2rem] font-black tracking-tight leading-tight line-clamp-2 transition-colors m-0" :class="T.titleText">
@@ -94,37 +94,59 @@
                 <span>{{ t('detail.stockMiss') }}</span>
               </div>
 
-              <!-- Radar Notices (Lightweight left-accent strip, zero crowding) -->
-              <div v-if="radarStatus === 'red'" class="p-4 border border-l-4" :class="T.alertDanger">
-                <div class="text-base font-bold flex items-center gap-2.5 mb-1">
-                  <span class="relative flex h-3 w-3 shrink-0">
-                    <span class="animate-ping absolute inline-flex h-full w-full rounded-full opacity-75" :class="T.dotDanger"></span>
-                    <span class="relative inline-flex rounded-full h-3 w-3" :class="T.dotDanger"></span>
-                  </span>
+              <!-- Radar Notices: keep Denuvo red alert box; use clean desktop-proportioned icon + text strips for online/patch/trainer -->
+              <div v-if="radarStatus === 'red'" class="px-4 py-3.5 border border-l-4" :class="T.alertDanger">
+                <div class="text-[15.5px] font-bold flex items-center gap-2.5 mb-1">
+                  <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l7 3v5c0 4.8-3 8.9-7 10-4-1.1-7-5.2-7-10V6l7-3z" />
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 8.5v4m0 3h.01" />
+                  </svg>
                   <span>{{ t('detail.radarDenuvoTitle') }}</span>
                 </div>
-                <div class="text-sm leading-relaxed">{{ t('detail.radarDenuvoDesc') }}</div>
+                <div class="text-[14.5px] leading-relaxed opacity-90 pl-[30px]">{{ t('detail.radarDenuvoDesc') }}</div>
               </div>
 
-              <div v-else-if="radarStatus === 'online'" class="p-4 border border-l-4" :class="T.alertWarn">
-                <div class="text-base font-bold flex items-center gap-2.5 mb-1">
-                  <span class="relative flex h-3 w-3 shrink-0">
-                    <span class="animate-ping absolute inline-flex h-full w-full rounded-full opacity-75" :class="T.dotWarn"></span>
-                    <span class="relative inline-flex rounded-full h-3 w-3" :class="T.dotWarn"></span>
-                  </span>
-                  <span>{{ t('detail.radarOnlineTitle') }}</span>
+              <div v-else-if="radarStatus === 'online'" class="flex items-start gap-3 px-4 py-3.5 rounded-xl border" :class="T.alertWarn">
+                <svg class="w-5 h-5 shrink-0 mt-0.5 opacity-95" fill="none" stroke="currentColor" stroke-width="1.85" viewBox="0 0 24 24">
+                  <circle cx="12" cy="12" r="9" />
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M3.6 9h16.8M3.6 15h16.8M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18" />
+                </svg>
+                <div class="min-w-0">
+                  <div class="text-[15.5px] font-bold leading-snug">{{ t('detail.radarOnlineTitle') }}</div>
+                  <div class="text-[14.5px] leading-relaxed opacity-85 mt-0.5">{{ t('detail.radarOnlineDesc') }}</div>
                 </div>
-                <div class="text-sm leading-relaxed">{{ t('detail.radarOnlineDesc') }}</div>
               </div>
 
-              <div v-else-if="radarStatus === 'yellow'" class="p-5 border border-l-4" :class="T.alertWarn">
-                <div class="text-lg font-bold flex items-center gap-2.5 mb-1.5">
-                  <span class="w-3.5 h-3.5 rounded shrink-0" :class="T.dotWarn"></span>
-                  <span>{{ isVipUser ? t('detail.radarYellowVipTitle') : t('detail.radarYellowFreeTitle') }}</span>
+              <div v-else-if="radarStatus === 'yellow'" class="flex items-start gap-3 px-4 py-3.5 rounded-xl border" :class="T.alertWarn">
+                <svg class="w-5 h-5 shrink-0 mt-0.5 opacity-95" fill="none" stroke="currentColor" stroke-width="1.85" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2-2 2.6-2.6z" />
+                </svg>
+                <div class="min-w-0">
+                  <div class="text-[15.5px] font-bold leading-snug">{{ isVipUser ? t('detail.radarYellowVipTitle') : t('detail.radarYellowFreeTitle') }}</div>
+                  <div class="text-[14.5px] leading-relaxed opacity-85 mt-0.5">{{ isVipUser ? t('detail.radarYellowVipDesc') : t('detail.radarYellowFreeDesc') }}</div>
                 </div>
-                <div class="text-base leading-relaxed">
-                  {{ isVipUser ? t('detail.radarYellowVipDesc') : t('detail.radarYellowFreeDesc') }}
+              </div>
+
+              <!-- Exclusive Trainer Strip (independent of red/online/yellow radar status) -->
+              <div v-if="hasTrainer" class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3.5 rounded-xl border" :class="T.alertInfo">
+                <div class="flex items-start gap-3 min-w-0">
+                  <svg class="w-5 h-5 shrink-0 mt-0.5 opacity-95" fill="none" stroke="currentColor" stroke-width="1.85" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M13 2L4 14h6l-1 8 9-12h-6l1-8z" />
+                  </svg>
+                  <div class="min-w-0">
+                    <div class="text-[15.5px] font-bold leading-snug">{{ isVipUser ? t('detail.radarTrainerVipTitle') : t('detail.radarTrainerFreeTitle') }}</div>
+                    <div class="text-[14.5px] leading-relaxed opacity-85 mt-0.5">{{ isVipUser ? t('detail.radarTrainerVipDesc') : t('detail.radarTrainerFreeDesc') }}</div>
+                  </div>
                 </div>
+                <button
+                  v-if="!isVipUser"
+                  type="button"
+                  @click="showSponsorModal = true"
+                  class="shrink-0 px-4 py-2 rounded-lg text-[14px] font-bold border transition-all cursor-pointer whitespace-nowrap"
+                  :class="T.primaryBtn"
+                >
+                  {{ t('detail.radarTrainerSponsorBtn') }}
+                </button>
               </div>
 
               <!-- Description Section -->
@@ -175,9 +197,9 @@
               </div>
             </div>
 
-            <!-- Right Pane: De-boxed Quota, Action Console (w/ Idle 2-Line Price Strip), Specs -->
-            <div class="w-[37%] p-6 lg:p-7 flex flex-col justify-between gap-5 overflow-y-auto custom-scrollbar transition-colors" :class="T.consoleBg">
-              <div class="flex-1 flex flex-col gap-5">
+            <!-- Right Pane: Compact De-boxed Quota, Action Console (w/ Idle 2-Line Price Strip), Specs -->
+            <div class="w-[37%] p-6 lg:p-7 flex flex-col gap-5 overflow-y-auto custom-scrollbar transition-colors" :class="T.consoleBg">
+              <div class="flex flex-col gap-5">
                 <!-- Lightweight Quota / Login Bar -->
                 <div
                   v-if="authStore.isLoggedIn"
@@ -204,8 +226,8 @@
                   <button @click="showLoginToast" class="text-sm font-bold hover:underline cursor-pointer" :class="T.accentText">{{ t('detail.goLogin') }}</button>
                 </div>
 
-                <!-- 4-State Action Console (Vertically Centered, Unobstructed on Deploy/Error) -->
-                <div class="flex-1 flex flex-col justify-center">
+                <!-- 4-State Action Console (Compact, Unobstructed on Deploy/Error) -->
+                <div class="flex flex-col justify-center">
                   <!-- 1. Deploying -->
                   <div v-if="deployState === 'deploying'" class="p-5 flex flex-col gap-4 animate-fade-in border" :class="T.stateDeploying">
                     <div class="flex items-center justify-between">
@@ -275,9 +297,16 @@
                       <span>{{ t('detail.terminalFailed') }}</span>
                     </div>
 
-                    <div class="text-sm leading-relaxed p-4 border max-h-[160px] overflow-y-auto custom-scrollbar break-words" :class="T.consoleCard">
-                      <span :class="T.bodyText">{{ lastErrorLog || t('detail.unknownComm') }}</span>
-                      <div v-if="lastErrorCode" class="font-mono text-sm mt-1.5 break-all" :class="T.dangerText">CODE: {{ lastErrorCode }}</div>
+                    <div class="text-sm leading-relaxed p-4 border max-h-[160px] overflow-y-auto custom-scrollbar break-words space-y-2.5" :class="T.consoleCard">
+                      <div :class="T.bodyText">{{ lastErrorLog || t('detail.errGenericMsg') }}</div>
+                      <div
+                        v-if="lastErrorHint"
+                        class="pt-2 border-t flex items-start gap-2 text-[13px] leading-relaxed"
+                        :class="[T.dividerBorder, T.mutedText]"
+                      >
+                        <span class="shrink-0">💡</span>
+                        <span>{{ lastErrorHint }}</span>
+                      </div>
                     </div>
 
                     <div class="flex gap-2.5">
@@ -337,10 +366,6 @@
 
                   <!-- 4. Idle -->
                   <div v-else class="space-y-4">
-                    <div v-if="quotaError" class="p-3.5 text-center border text-sm font-bold" :class="T.alertDanger">
-                      {{ quotaError }}
-                    </div>
-
                     <!-- Out-of-Stock / Restocking Interactive Report Button -->
                     <div v-if="isStockOutIdle" class="space-y-3">
                       <div class="p-3.5 border border-l-4 text-sm leading-relaxed" :class="stockRestockingFromProp ? T.alertWarn : T.alertMuted">
@@ -357,8 +382,34 @@
                       <p v-if="!authStore.isLoggedIn" class="text-sm text-center m-0" :class="T.mutedText">{{ t('detail.needLogin') }}</p>
                     </div>
 
+                    <!-- Zero-Quota Dedicated Guidance Card (Direct Sponsor CTA, never red error) -->
+                    <div v-else-if="isQuotaExhausted" class="p-4 border flex flex-col gap-3.5 animate-fade-in" :class="T.alertWarn">
+                      <div class="space-y-1">
+                        <div class="text-base font-bold">{{ t('detail.quotaDepletedTitle') }}</div>
+                        <div class="text-sm leading-relaxed opacity-90">{{ t('detail.quotaDepletedDesc') }}</div>
+                      </div>
+                      <button
+                        type="button"
+                        @click="showSponsorModal = true"
+                        class="w-full h-[48px] font-bold text-sm tracking-wide transition-all cursor-pointer hover:scale-[1.01] active:scale-[0.99]"
+                        :class="T.primaryBtn"
+                      >
+                        {{ t('detail.goSponsorQuota') }}
+                      </button>
+                      <button
+                        type="button"
+                        @click="goToArcade"
+                        class="text-xs font-medium text-center hover:underline cursor-pointer opacity-80 hover:opacity-100 transition-opacity"
+                      >
+                        {{ t('detail.quotaArcadeHint') }}
+                      </button>
+                    </div>
+
                     <!-- Normal Deploy / Fetch Link Button -->
                     <div v-else-if="displayMirrors.length === 0 && !isFetching">
+                      <div v-if="quotaError" class="mb-3 p-3 text-center border text-sm font-bold" :class="T.alertDanger">
+                        {{ quotaError }}
+                      </div>
                       <button
                         @click="isProtocol ? handleDeploy() : fetchLinks()"
                         :disabled="isDeployBtnDisabled"
@@ -447,16 +498,26 @@
                 </div>
               </div>
 
-              <!-- Footer Asset Specs (PC-readable 13px with crisp high contrast) -->
-              <div class="pt-4 border-t text-[13px] font-mono space-y-1.5 shrink-0" :class="T.dividerBorder">
-                <div class="flex justify-between gap-3">
+              <!-- Footer Asset Specs (Click AppID to copy, hide redundant steam_gate_ resource ID) -->
+              <div class="mt-auto pt-4 border-t text-[13px] font-mono space-y-1.5 shrink-0" :class="T.dividerBorder">
+                <div v-if="showResourceIdRow" class="flex justify-between gap-3">
                   <span :class="T.subtleText">{{ t('detail.resourceId') }}</span>
                   <span class="truncate" :class="T.mutedText">{{ resource.id }}</span>
                 </div>
-                <div class="flex justify-between gap-3">
+                <button
+                  type="button"
+                  @click="copyAppId"
+                  class="w-full flex items-center justify-between gap-3 py-0.5 rounded transition-opacity hover:opacity-100 opacity-90 cursor-pointer text-left"
+                  :title="t('detail.copyAppIdTitle')"
+                >
                   <span :class="T.subtleText">{{ t('detail.appId') }}</span>
-                  <span :class="T.mutedText">{{ effectiveAppId }}</span>
-                </div>
+                  <span class="inline-flex items-center gap-1.5" :class="appIdCopied ? T.successText : T.mutedText">
+                    <svg v-if="appIdCopied" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                    </svg>
+                    <span>{{ appIdCopied ? t('detail.copied') : effectiveAppId }}</span>
+                  </span>
+                </button>
               </div>
             </div>
           </div>
@@ -464,6 +525,7 @@
       </div>
     </Transition>
   </Teleport>
+  <SponsorModal :visible="showSponsorModal" @close="showSponsorModal = false" />
 </template>
 
 <script setup lang="ts">
@@ -476,6 +538,7 @@ import { useTransmissionStore } from '../stores/transmissionStore'
 import { useFeedbackStore } from '../stores/feedbackStore'
 import { t, currentLang } from '../i18n'
 import TitanImage from './TitanImage.vue'
+import SponsorModal from './SponsorModal.vue'
 import { useTheme } from '../composables/useTheme'
 
 type ThemeKey = 'paper' | 'anime' | 'minimal' | 'titan'
@@ -565,8 +628,8 @@ const THEME_PRESETS: Record<ThemeKey, ThemeSpec> = {
     voteCount: 'text-[#353024]',
     dividerBg: 'bg-[rgba(90,78,56,0.16)]',
     dividerBorder: 'border-[rgba(90,78,56,0.13)]',
-    bodyBg: 'bg-[#fffdf7]',
-    consoleBg: 'bg-[#f6f0e1] border-l border-[rgba(90,78,56,0.13)]',
+    bodyBg: 'bg-transparent',
+    consoleBg: 'bg-[#f6f0e1]/58 border-l border-[rgba(90,78,56,0.13)]',
     quotaRow: 'pb-3.5 border-b border-[rgba(90,78,56,0.13)]',
     lowestBadge: 'bg-[#f2dfb4] border-[#d4b77b] text-[#7d5619] rounded',
     consoleCard: 'bg-[#fffdf7] border-[rgba(90,78,56,0.14)] rounded-xl shadow-sm',
@@ -630,8 +693,8 @@ const THEME_PRESETS: Record<ThemeKey, ThemeSpec> = {
     voteCount: 'text-[#341b2b]',
     dividerBg: 'bg-[#ffd6e7]',
     dividerBorder: 'border-[#ffe3ef]',
-    bodyBg: 'bg-white',
-    consoleBg: 'bg-[#fff7fa] border-l border-[#ffd6e7]',
+    bodyBg: 'bg-transparent',
+    consoleBg: 'bg-[#fff7fa]/62 border-l border-[#ffd6e7]',
     quotaRow: 'p-3.5 border rounded-2xl bg-white border-[#ffd6e7] shadow-sm',
     lowestBadge: 'bg-[#ffe0ed] border-[#ff94c2] text-[#c22566] rounded-full',
     consoleCard: 'bg-white border-[#ffc2d9] rounded-2xl shadow-sm',
@@ -679,7 +742,7 @@ const THEME_PRESETS: Record<ThemeKey, ThemeSpec> = {
   },
   minimal: {
     backdrop: 'bg-[#04060b]/82',
-    shell: 'rounded-3xl bg-[#090e1a]/94 backdrop-blur-3xl border border-white/20 shadow-[0_28px_72px_rgba(0,0,0,0.78),inset_0_1px_0.5px_rgba(255,255,255,0.32)] text-[#f1f5f9]',
+    shell: 'rounded-3xl bg-[#090e1a]/94 border border-white/20 shadow-[0_28px_72px_rgba(0,0,0,0.78),inset_0_1px_0.5px_rgba(255,255,255,0.32)] text-[#f1f5f9]',
     topLine: 'bg-gradient-to-r from-transparent via-[#bae6fd]/70 to-transparent',
     closeBtn: 'bg-[#090e1a]/75 border-white/20 text-[#e2e8f0]',
     closeBtnHover: 'hover:bg-white/15 hover:text-white',
@@ -687,7 +750,7 @@ const THEME_PRESETS: Record<ThemeKey, ThemeSpec> = {
     heroImgClass: 'opacity-85',
     heroOverlay: 'bg-gradient-to-t from-[#090e1a] via-[#090e1a]/55 to-transparent',
     titleText: 'text-white drop-shadow-md',
-    voteBox: 'bg-[#090e1a]/70 backdrop-blur-md border-white/20 rounded-xl',
+    voteBox: 'bg-[#090e1a]/92 border-white/20 rounded-xl',
     voteUpHover: 'hover:bg-white/12 active:scale-95',
     voteDownHover: 'hover:bg-rose-500/20 active:scale-95',
     voteUpDot: 'bg-[#bae6fd]',
@@ -696,7 +759,7 @@ const THEME_PRESETS: Record<ThemeKey, ThemeSpec> = {
     dividerBg: 'bg-white/15',
     dividerBorder: 'border-white/12',
     bodyBg: 'bg-transparent',
-    consoleBg: 'bg-white/[0.025] border-l border-white/12',
+    consoleBg: 'bg-[#090e1a]/38 border-l border-white/12',
     quotaRow: 'pb-3.5 border-b border-white/12',
     lowestBadge: 'bg-[#bae6fd]/20 border-[#bae6fd]/50 text-[#e0f2fe] rounded-md',
     consoleCard: 'bg-white/[0.05] border-white/14 rounded-2xl',
@@ -744,7 +807,7 @@ const THEME_PRESETS: Record<ThemeKey, ThemeSpec> = {
   },
   titan: {
     backdrop: 'bg-black/80',
-    shell: 'rounded-xl bg-[#0a0b10]/96 backdrop-blur-xl border border-white/12 shadow-[0_18px_54px_rgba(0,0,0,0.85)] text-white',
+    shell: 'rounded-xl bg-[#0a0b10]/96 border border-white/12 shadow-[0_18px_54px_rgba(0,0,0,0.85)] text-white',
     topLine: 'bg-gradient-to-r from-transparent via-[#00f3ff]/50 to-transparent',
     closeBtn: 'bg-black/65 border-white/15 text-[#e2e8f0]',
     closeBtnHover: 'hover:bg-white/12 hover:text-white',
@@ -752,7 +815,7 @@ const THEME_PRESETS: Record<ThemeKey, ThemeSpec> = {
     heroImgClass: 'opacity-85',
     heroOverlay: 'bg-gradient-to-t from-[#0a0b10] via-[#0a0b10]/50 to-transparent',
     titleText: 'text-white drop-shadow-md',
-    voteBox: 'bg-[#0a0b10]/80 backdrop-blur-md border-white/15 rounded-md',
+    voteBox: 'bg-[#0a0b10]/92 border-white/15 rounded-md',
     voteUpHover: 'hover:bg-[#00f3ff]/15 active:scale-95',
     voteDownHover: 'hover:bg-rose-500/15 active:scale-95',
     voteUpDot: 'bg-[#00f3ff] shadow-[0_0_8px_#00f3ff]',
@@ -760,8 +823,8 @@ const THEME_PRESETS: Record<ThemeKey, ThemeSpec> = {
     voteCount: 'text-white',
     dividerBg: 'bg-white/15',
     dividerBorder: 'border-white/10',
-    bodyBg: 'bg-[#0a0b10]',
-    consoleBg: 'bg-[#0d0f17] border-l border-white/10',
+    bodyBg: 'bg-transparent',
+    consoleBg: 'bg-[#0a0b10]/45 border-l border-white/10',
     quotaRow: 'pb-3.5 border-b border-white/10',
     lowestBadge: 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200 rounded',
     consoleCard: 'bg-white/[0.04] border-white/12 rounded-lg',
@@ -815,6 +878,19 @@ const T = computed<ThemeSpec>(() => {
   return THEME_PRESETS[key] || THEME_PRESETS.titan
 })
 
+const fullBleedScrimStyle = computed(() => {
+  if (currentTheme.value === 'paper') {
+    return { background: 'linear-gradient(180deg, rgba(255,253,247,0.26) 0px, rgba(255,253,247,0.74) 128px, rgba(255,253,247,0.92) 208px, rgba(255,253,247,0.96) 100%)' }
+  }
+  if (currentTheme.value === 'anime') {
+    return { background: 'linear-gradient(180deg, rgba(255,255,255,0.24) 0px, rgba(255,255,255,0.72) 128px, rgba(255,255,255,0.91) 208px, rgba(255,255,255,0.95) 100%)' }
+  }
+  if (currentTheme.value === 'minimal') {
+    return { background: 'linear-gradient(180deg, rgba(9,14,26,0.26) 0px, rgba(9,14,26,0.58) 128px, rgba(9,14,26,0.90) 208px, rgba(9,14,26,0.94) 100%)' }
+  }
+  return { background: 'linear-gradient(180deg, rgba(10,11,16,0.28) 0px, rgba(10,11,16,0.62) 128px, rgba(10,11,16,0.91) 208px, rgba(10,11,16,0.95) 100%)' }
+})
+
 const authStore = useAuthStore()
 const searchStore = useSearchStore()
 const libraryStore = useLibraryStore()
@@ -822,6 +898,7 @@ const transmissionStore = useTransmissionStore()
 const feedbackStore = useFeedbackStore()
 
 const isVipUser = computed(() => !!authStore.isVip && (authStore.user?.vipLevel ?? 0) > 0)
+const showSponsorModal = ref(false)
 
 const props = defineProps<{
   visible: boolean
@@ -854,6 +931,7 @@ const emit = defineEmits(['close'])
 
 const handleEscKey = (e: KeyboardEvent) => {
   if (e.key === 'Escape' && isOpen.value) {
+    if (showSponsorModal.value) return // 赞助弹窗优先响应 ESC
     if (deployState.value === 'deploying') return // 部署中拦截 ESC
     e.preventDefault()
     close()
@@ -884,8 +962,36 @@ const effectiveAppId = computed(() => {
   return mFallback ? mFallback[1] : cleanFallback
 })
 const isNumericAppId = computed(() => /^\d+$/.test(effectiveAppId.value))
+const showResourceIdRow = computed(() => !!resource.value.id && resource.value.id !== `steam_gate_${effectiveAppId.value}`)
+const appIdCopied = ref(false)
+let appIdCopyTimer: ReturnType<typeof setTimeout> | null = null
+
+async function copyAppId() {
+  const val = effectiveAppId.value
+  if (!val) return
+  try {
+    if (navigator?.clipboard?.writeText) {
+      await navigator.clipboard.writeText(val)
+      appIdCopied.value = true
+      if (appIdCopyTimer) clearTimeout(appIdCopyTimer)
+      appIdCopyTimer = setTimeout(() => { appIdCopied.value = false }, 1500)
+      showToast(t('hints.copySuccess'), 'success')
+    } else {
+      throw new Error('Clipboard API unavailable')
+    }
+  } catch {
+    showToast(t('hints.copyFail'), 'warning')
+  }
+}
+
+function goToArcade() {
+  if (deployState.value === 'deploying') return
+  emit('close')
+  window.dispatchEvent(new CustomEvent('titan-navigate', { detail: { view: 'hajimi_beat' } }))
+}
 const isProtocol = computed(() => props.type === 'titan_protocol')
 const radarStatus = computed(() => searchStore.checkRadarStatus(effectiveAppId.value))
+const hasTrainer = computed(() => searchStore.hasTrainer(effectiveAppId.value))
 
 const isOpen = computed(() => props.visible)
 const resource = computed(() => {
@@ -1219,6 +1325,7 @@ const localProgressPercent = ref(0)
 const currentStatusText = ref('')
 const lastErrorCode = ref('')
 const lastErrorLog = ref('')
+const lastErrorHint = ref('')
 const rawLogsHistory = ref<Array<{ ts: string; msg: string; type: string }>>([])
 const needRestartSteam = ref(false)
 
@@ -1293,7 +1400,7 @@ async function submitFeedbackReport(kind: 'restock' | 'bug') {
     }
     showToast(t('detail.reportSuccess', { id: newId }), 'success')
   } catch (e: any) {
-    showToast(e?.message || t('app.unknownError'), 'error')
+    showToast(sanitizeUiErrorToast(e?.message, 'app.unknownError'), 'error')
   } finally {
     isSubmittingReport.value = false
   }
@@ -1319,12 +1426,25 @@ const displayGuideSteps = computed(() => {
 })
 
 const quotaError = ref('')
+const quotaDepletedByServer = ref(false)
 const quotaCost = computed(() => (isProtocol.value ? 1 : 5))
 
 const safeRemaining = computed(() => Math.max(0, authStore.dailyQuota?.remaining ?? 0))
 const safeLimit = computed(() => authStore.dailyQuota?.limit ?? 0)
 const safeExtraRemaining = computed(() => Math.max(0, authStore.dailyQuota?.extraRemaining ?? 0))
 const quotaLoaded = computed(() => !!authStore.dailyQuota?.limit)
+
+watch([safeRemaining, safeExtraRemaining, quotaCost], ([rem, extra, cost]) => {
+  if (quotaDepletedByServer.value && (rem + extra) >= cost) {
+    quotaDepletedByServer.value = false
+    quotaError.value = ''
+  }
+})
+const isQuotaExhausted = computed(() => {
+  if (!authStore.isLoggedIn) return false
+  if (quotaDepletedByServer.value) return true
+  return quotaLoaded.value && (safeRemaining.value + safeExtraRemaining.value) < quotaCost.value
+})
 const quotaColorClass = computed(() => {
   return safeRemaining.value <= 0 ? T.value.dangerText : T.value.successText
 })
@@ -1347,10 +1467,13 @@ const resetDeploymentState = () => {
   currentStatusText.value = ''
   lastErrorCode.value = ''
   lastErrorLog.value = ''
+  lastErrorHint.value = ''
   deployStockKind.value = null
   rawLogsHistory.value = []
   needRestartSteam.value = false
   quotaError.value = ''
+  quotaDepletedByServer.value = false
+  appIdCopied.value = false
   processingMirrors.value.clear()
   localMirrors.value = []
   isFetching.value = false
@@ -1415,7 +1538,148 @@ function formatProtocolMsg(rawMsg: any): string {
     return typeof handler === 'function' ? handler(params) : handler
   }
 
-  return key || String(rawMsg)
+  if (/^protocol\./i.test(key) || /^[A-Z][A-Z0-9_]{2,}(:|$)/.test(key)) {
+    return ''
+  }
+  return key || ''
+}
+
+function resolveDeployError(rawErr: string): { message: string; hint: string; stockKind?: 'miss' | 'restocking' } {
+  const err = String(rawErr || '').trim()
+  const errUpper = err.toUpperCase()
+  const codeHead = (errUpper.split(':')[0] || errUpper).trim()
+
+  if (
+    codeHead !== 'ERR_RACE_ALL_FAILED' &&
+    (errUpper.includes('RESOURCE_NOT_FOUND') || codeHead === '404' || codeHead === 'HTTP_404')
+  ) {
+    return { message: t('detail.logNoStock'), hint: '', stockKind: 'miss' }
+  }
+  if (
+    codeHead !== 'ERR_RACE_ALL_FAILED' &&
+    (errUpper.includes('RESTOCKING') || codeHead === '503' || codeHead === 'HTTP_503')
+  ) {
+    return { message: t('detail.logRestocking'), hint: '', stockKind: 'restocking' }
+  }
+  if (codeHead === 'DEPLOY_IN_PROGRESS' || codeHead === 'BUSY_DEPLOYING' || codeHead === 'MODE_SWITCHING') {
+    return { message: t('detail.errBusyMsg'), hint: t('detail.errBusyHint') }
+  }
+  if (
+    codeHead === 'ERR_STEAM_LOCKING' ||
+    codeHead === 'STEAM_STILL_RUNNING' ||
+    errUpper.includes('EBUSY') ||
+    errUpper.includes('LOCKED') ||
+    codeHead === 'BUSY'
+  ) {
+    return { message: t('detail.errLockedMsg'), hint: t('detail.errLockedHint') }
+  }
+  if (
+    codeHead === 'ERR_STEAM_MISSING' ||
+    codeHead === 'ERR_DEPLOY_NO_STEAM' ||
+    codeHead === 'STEAM_NOT_FOUND' ||
+    codeHead === 'STEAM_NOT_FOUND_EXE'
+  ) {
+    return { message: t('detail.errNoSteamMsg'), hint: t('detail.errNoSteamHint') }
+  }
+  if (
+    codeHead === 'ERR_DIR_PERMISSION' ||
+    codeHead === 'ENV_WRITE_FAIL' ||
+    errUpper.includes('EACCES') ||
+    errUpper.includes('EPERM') ||
+    errUpper.includes('PERMISSION DENIED') ||
+    errUpper.includes('ACCESS DENIED')
+  ) {
+    return { message: t('detail.errPermMsg'), hint: t('detail.errPermHint') }
+  }
+  if (
+    errUpper.includes('UNABLE_TO_GET_ISSUER_CERT') ||
+    errUpper.includes('SELF_SIGNED_CERT') ||
+    errUpper.includes('UNABLE_TO_VERIFY_LEAF_SIGNATURE') ||
+    errUpper.includes('CERT_HAS_EXPIRED') ||
+    errUpper.includes('CERT_NOT_YET_VALID') ||
+    errUpper.includes('ERR_TLS_CERT_')
+  ) {
+    return { message: t('errors.tlsCertMismatch'), hint: '' }
+  }
+  if (
+    codeHead === 'ERR_RACE_ALL_FAILED' ||
+    codeHead === 'ERR_ALL_NODES_DOWN' ||
+    codeHead === 'ERR_NO_NODE' ||
+    codeHead === 'ERR_NO_TOOL_NODE' ||
+    codeHead === 'ERR_NO_URLS' ||
+    codeHead === 'ERR_NETWORK_ERROR' ||
+    codeHead === 'NETWORK_ERROR' ||
+    codeHead === 'ERR_SERVER_REQUIRED' ||
+    codeHead === 'ERR_OFFLINE_MODE' ||
+    errUpper.includes('TIMEOUT') ||
+    errUpper.includes('ETIMEDOUT') ||
+    errUpper.includes('ECONN') ||
+    errUpper.includes('ENOTFOUND') ||
+    errUpper.includes('FETCH FAILED')
+  ) {
+    return { message: t('detail.errNetMsg'), hint: t('detail.errNetHint') }
+  }
+  if (
+    codeHead === 'ERR_UNZIP_EXIT' ||
+    codeHead === 'ERR_INVALID_ARCHIVE' ||
+    codeHead === 'ERR_INVALID_ZIP_HEADER' ||
+    codeHead === 'ERR_SHA256_MISMATCH' ||
+    codeHead === 'ERR_SIZE_TOO_SMALL' ||
+    codeHead === 'TOOLS_PULL_FAIL' ||
+    codeHead === 'TOOLS_PULL_INCOMPLETE' ||
+    codeHead === 'TOOLS_MISSING' ||
+    codeHead === 'ERR_LOCAL_COMPONENT_MISSING' ||
+    codeHead === 'ERR_DEPLOY_NO_ENGINE' ||
+    codeHead === 'ERR_DEPLOY_NO_MANIFEST' ||
+    errUpper.includes('7Z_EXTRACT_FAILED')
+  ) {
+    return { message: t('detail.errArchiveMsg'), hint: t('detail.errArchiveHint') }
+  }
+  if (
+    codeHead === '401' ||
+    codeHead === '403' ||
+    errUpper.includes('UNAUTHORIZED') ||
+    codeHead === 'ERR_LOGIN_REQUIRED' ||
+    codeHead === 'ERR_OFFLINE_OR_UNAUTHORIZED' ||
+    codeHead.startsWith('ERR_SESSION_') ||
+    codeHead.startsWith('ERR_TICKET_')
+  ) {
+    return { message: t('detail.errAuthMsg'), hint: t('detail.errAuthHint') }
+  }
+  if (
+    codeHead === 'ERR_SERVER_MAINTENANCE' ||
+    codeHead === 'ERR_SERVER_BUSY' ||
+    codeHead === 'ERR_SERVER_RESPONSE' ||
+    codeHead === 'ERR_SERVER_RESPONSE_ERROR' ||
+    codeHead === 'ERR_GATEWAY_EXCEPTION' ||
+    errUpper.startsWith('ERR_REQUEST:5') ||
+    errUpper.startsWith('ERR_REQUEST_ERROR:5') ||
+    errUpper.startsWith('HTTP_5')
+  ) {
+    return { message: t('detail.errServerMsg'), hint: t('detail.errServerHint') }
+  }
+  return { message: t('detail.errGenericMsg'), hint: t('detail.errGenericHint') }
+}
+
+function sanitizeUiErrorToast(raw: unknown, fallbackKey: string): string {
+  const str = String(raw ?? '').trim()
+  if (!str) return t(fallbackKey)
+  const looksTechnical =
+    /^([A-Z][A-Z0-9_]{2,})(:|$)/.test(str) ||
+    /Error invoking|AxiosError|Request failed|ECONN|ETIMEDOUT|EBUSY|ENOENT|EACCES|EPERM|HTTP_\d+/i.test(str)
+  if (looksTechnical) {
+    const resolved = resolveDeployError(str)
+    if (resolved.message !== t('detail.errGenericMsg')) return resolved.message
+    const translated = t(str)
+    if (translated && translated !== str && !/^([A-Z][A-Z0-9_]{2,})(:|$)/.test(translated)) {
+      return translated.replace(/\s*[（(](?:ERR_|HTTP_)[A-Z0-9_:\-,\s]+[)）]/gi, '').trim()
+    }
+    return t(fallbackKey)
+  }
+  return str
+    .replace(/\s*[（(](?:ERR_|HTTP_)[A-Z0-9_:\-,\s]+[)）]/gi, '')
+    .replace(/\s*[（(]\d{3}[)）]/g, '')
+    .trim() || t(fallbackKey)
 }
 
 function showToast(title: string, icon: 'success' | 'error' | 'warning' | 'info' = 'success') {
@@ -1450,6 +1714,7 @@ async function handleDeploy() {
   currentStatusText.value = t('detail.syncingRepo')
   lastErrorCode.value = ''
   lastErrorLog.value = ''
+  lastErrorHint.value = ''
   deployStockKind.value = null
   quotaError.value = ''
   rawLogsHistory.value = []
@@ -1500,49 +1765,29 @@ async function handleDeploy() {
       lastErrorCode.value = errCodeHead.slice(0, 40)
       rawLogsHistory.value.push({ ts: new Date().toLocaleTimeString(), msg: err, type: 'error' })
 
-      const DIRECT_DEPLOY_CODES = new Set([
-        'ERR_RACE_ALL_FAILED',
-        'ERR_UNKNOWN_DEPLOY',
-        'ERR_UNZIP_EXIT',
-        'ERR_INVALID_ARCHIVE',
-        'ERR_INVALID_ZIP_HEADER',
-        'ERR_SHA256_MISMATCH',
-        'ERR_SIZE_TOO_SMALL',
-        'ERR_DIR_PERMISSION',
-        'ERR_STEAM_LOCKING',
-        'STEAM_STILL_RUNNING',
-        'TOOLS_PULL_INCOMPLETE',
-        'DEPLOY_IN_PROGRESS',
-        'MODE_SWITCHING',
-        'ERR_NO_TOOL_NODE',
-        'ERR_NO_NODE',
-        'ERR_NO_URLS',
-        'ERR_ALL_NODES_DOWN',
-        'ERR_STEAM_MISSING',
-        'ERR_LOCAL_COMPONENT_MISSING'
-      ])
-
-      if (DIRECT_DEPLOY_CODES.has(errCodeHead)) {
-        lastErrorLog.value = t('detail.logDeployErr', { err })
-      } else if (errUpper.includes('RESOURCE_NOT_FOUND') || errUpper.includes('404')) {
-        deployStockKind.value = 'miss'
-        lastErrorLog.value = t('detail.logNoStock')
-      } else if (errUpper.includes('RESTOCKING') || errUpper.includes('503')) {
-        deployStockKind.value = 'restocking'
-        lastErrorLog.value = t('detail.logRestocking')
-      } else if (errUpper.includes('EBUSY') || errUpper.includes('BUSY') || errUpper.includes('LOCKED')) {
-        lastErrorLog.value = t('detail.logFileLocked')
-      } else if (errUpper.includes('QUOTA') || errUpper.includes('429') || err.includes('额度不足')) {
+      const isQuotaError = errCodeHead !== 'ERR_RACE_ALL_FAILED' && (
+        errCodeHead === '429' ||
+        errCodeHead === 'QUOTA_EXHAUSTED' ||
+        errUpper.includes('QUOTA') ||
+        err.includes('额度不足') ||
+        err.includes('配额已耗尽')
+      )
+      if (isQuotaError) {
+        quotaDepletedByServer.value = true
         lastErrorLog.value = t('detail.logQuotaGone')
         const remaining = safeRemaining.value + safeExtraRemaining.value
         quotaError.value = t('detail.quotaShort', { cost: quotaCost.value, remaining })
-      } else if (errUpper.includes('TIMEOUT') || errUpper.includes('NETWORK') || errUpper.includes('ETIMEDOUT')) {
-        lastErrorLog.value = t('detail.logNetDown')
-      } else if (errUpper.includes('401') || errUpper.includes('403') || errUpper.includes('UNAUTHORIZED')) {
-        lastErrorLog.value = t('detail.logSessionExpired')
-      } else {
-        lastErrorLog.value = t('detail.logDeployErr', { err })
+        deployState.value = 'idle'
+        if (rollbackNeeded) {
+          try { await libraryStore.removeItem(safeGameId.value) } catch {}
+        }
+        return
       }
+
+      const resolved = resolveDeployError(err)
+      deployStockKind.value = resolved.stockKind || null
+      lastErrorLog.value = resolved.message
+      lastErrorHint.value = resolved.hint
 
       deployState.value = 'error'
       if (rollbackNeeded) {
@@ -1551,9 +1796,14 @@ async function handleDeploy() {
     }
   } catch (e: any) {
     if (!isOpen.value || effectiveAppId.value !== appId) return
+    const rawMsg = String((e && e.message) || 'ERR_DEPLOY_UNKNOWN')
     deployState.value = 'error'
-    lastErrorCode.value = String((e && e.message) || 'ERR_DEPLOY_UNKNOWN').toUpperCase().slice(0, 30)
-    lastErrorLog.value = t('detail.logSysErr', { msg: e.message || t('detail.unknownComm') })
+    lastErrorCode.value = rawMsg.toUpperCase().split(':')[0].slice(0, 40)
+    rawLogsHistory.value.push({ ts: new Date().toLocaleTimeString(), msg: rawMsg, type: 'error' })
+    const resolved = resolveDeployError(rawMsg)
+    deployStockKind.value = resolved.stockKind || null
+    lastErrorLog.value = resolved.message
+    lastErrorHint.value = resolved.hint
     if (rollbackNeeded) {
       try { await libraryStore.removeItem(safeGameId.value) } catch {}
     }
@@ -1616,15 +1866,16 @@ async function fetchLinks() {
     } else {
       const errMsg = String(result?.msg || '')
       if (errMsg.includes('额度不足') || errMsg.toUpperCase().includes('QUOTA') || errMsg.includes('429')) {
+        quotaDepletedByServer.value = true
         const remaining = safeRemaining.value + safeExtraRemaining.value
         quotaError.value = t('detail.quotaShort', { cost: quotaCost.value, remaining })
         showToast(quotaError.value, 'error')
       } else {
-        showToast(result?.msg ? (t(result.msg) !== result.msg ? t(result.msg) : result.msg) : t('detail.fetchLinkFailed'), 'error')
+        showToast(sanitizeUiErrorToast(result?.msg, 'detail.fetchLinkFailed'), 'error')
       }
     }
   } catch (error: any) {
-    showToast(error.message || t('app.unknownError'), 'error')
+    showToast(sanitizeUiErrorToast(error?.message, 'app.unknownError'), 'error')
   } finally {
     isFetching.value = false
   }
@@ -1664,7 +1915,7 @@ async function triggerDownload(mirror: any) {
     showToast(t('detail.taskQueued', { title: props.title || '' }))
     close()
   } catch (e: any) {
-    showToast(e.message || t('app.unknownError'), 'error')
+    showToast(sanitizeUiErrorToast(e?.message, 'app.unknownError'), 'error')
   } finally {
     setTimeout(() => processingMirrors.value.delete(mirrorId), 1000)
   }
@@ -1723,6 +1974,7 @@ watch(regionCountry, () => {
 })
 
 onUnmounted(() => {
+  if (appIdCopyTimer) clearTimeout(appIdCopyTimer)
   window.removeEventListener('keydown', handleEscKey)
   unsubProtocolLog?.()
 })

@@ -90,10 +90,24 @@
 - <img src="https://github.com/user-attachments/assets/37af7e75-43df-45e3-bf8c-d76eedd52d81" width="16"/> [软件官网下载](https://tc.modvips.com/)
 - <img src="https://github.com/github.png" width="16"/> [GitHub官方下载](https://github.com/TitanCoreTeam/TitanCore/releases)
 - <img src="https://gitee.com/favicon.ico" width="16"/> [码云官方下载](https://gitee.com/cclive-zhuang/TitanCore/releases)
-- 📥[电信线路](https://tc.gamefun365.com/d/titan/titan/TitanCore%20Setup%202.1.5.zip?sign=3hIN6va1CQCYqAZHcPiCG_97R0HEp92kQjhaIKL7nIo=:0)
-- 📥[移动线路](https://tc.gamefun365.com/d/tc/TitanCore%20Setup%202.1.5.zip?sign=wR1ZmawBVOTfaWn8DB1CQQvZrF-FY6BUpr9W5XiQ8Q8=:0)
-- <img src="https://pc.woozooo.com/favicon.ico" width="16"/> [蓝奏云](https://wwbtg.lanzn.com/iY3pk4g78vsf)
-- <img src="https://pan.quark.cn/favicon.ico" width="16"/> [夸克网盘](https://pan.quark.cn/s/a9109aad9338#/list/share)
+- 📥[电信线路 (v2.2.1)](https://tc.gamefun365.com/d/titan/titan/TitanCore%20Setup%202.2.1.zip?sign=WReBl3rrHQrAv5lponTMlnRuuV7VrSKpFZiJjVeVnpg=:0)
+- 📥[移动线路 (v2.2.1)](https://tc.gamefun365.com/d/tc/TitanCore%20Setup%202.2.1.zip?sign=Moy_A9qZdG667ujs1D7ehSj5VM9OcvCGCDvChZ4yBpU=:0)
+- <img src="https://pc.woozooo.com/favicon.ico" width="16"/> [蓝奏云（密码: 94i0）](https://wwbtg.lanzn.com/iysJo4kuh7la)
+- <img src="https://pan.quark.cn/favicon.ico" width="16"/> [夸克网盘](https://pan.quark.cn/s/7e2cd17b13e1)
+
+> **v2.2.1 校验信息**：安装包 `TitanCore Setup 2.2.1.exe`（91.40 MB）· VirusTotal **0/67 零报毒** · SHA-256：`b527d13ff0f9c5fb0c943243ff48f3006f624390a970e62d6c6b8036b814e888`
+
+## 🆕 v2.2.1 更新内容
+
+**性能开销优化到极限！更好的操作交互体验！**
+
+1. 完成请求，增加库管理对收藏数据的筛选和分类
+2. 修复 Windows 系统证书问题导致网络连接失败
+3. 搜索体验优化：支持右键搜索按钮，粘贴 + 搜索一起执行
+4. 升级系统自检的网络连通检测能力
+5. 史诗级性能开销优化：降低了 3 倍内存开销，降低 1.5 倍 CPU 计算开销，降低 50% GPU 动画开销
+6. 优化 4 个主题的视觉效果
+7. 新增 **TweakCove 修改器助手**，作为对 TC 游戏生态的重要补充：轻量、便捷，像安装 MOD 一样使用，内置呼出面板
 
 ## 🌐 TitanCore 玩家社区与 TCDB 游戏数据库
 

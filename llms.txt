@@ -18,6 +18,12 @@ TitanCore (泰坦核心) helps PC players organize local game libraries, look up
 - **Offline-Ready Local Library (单机离线可用)**: Core local library management continues working even when disconnected from the network.
 - **TCDB & Community Ecosystem**: Built-in access to a public Steam metadata database (`120K+` entries), deal tracking, freebie roundups, local save path lookups (`18,000+` games), and community discussions.
 
+## Latest Release (v2.2.1)
+
+- **Installer**: `TitanCore Setup 2.2.1.exe` (91.40 MB) — VirusTotal `0 / 67` detections.
+- **SHA-256**: `b527d13ff0f9c5fb0c943243ff48f3006f624390a970e62d6c6b8036b814e888`
+- **Highlights**: Collection filtering and categorization in Library; Windows system root CA merge fix for HTTPS reliability; right-click paste-and-search UX; upgraded network self-diagnostics; major CPU/GPU/memory reduction; refined visuals across all 4 themes; new **TweakCove** lightweight trainer companion with built-in in-game overlay panel.
+
 ## Official Links
 
 - [Official Website & Download](https://tc.modvips.com/): Primary download portal for the latest Windows release.

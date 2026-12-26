@@ -8,11 +8,11 @@
     tabindex="0"
   >
     <div
-      class="paper-card-body relative w-full rounded-[14px] overflow-hidden flex flex-col justify-end transition-[transform,box-shadow,border-color] duration-300 ease-out"
+      class="paper-card-body isolate relative w-full rounded-[14px] overflow-hidden flex flex-col justify-end transition-[transform,box-shadow,border-color] duration-300 ease-out"
       style="aspect-ratio: 2 / 3; background: #E9E3D7;"
     >
       <!-- 全画幅海报 -->
-      <div class="absolute inset-0 overflow-hidden bg-[#E9E3D7]">
+      <div class="absolute inset-0 overflow-hidden rounded-[14px] bg-[#E9E3D7]" style="clip-path: inset(0 round 14px);">
         <TitanImage
           :id="id"
           :src="image"
@@ -23,9 +23,14 @@
         <div class="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#1F1D1A]/88 via-[#1F1D1A]/28 to-transparent pointer-events-none"></div>
       </div>
 
-      <!-- 分类微标（仅合集或有独立品类时展示） -->
+      <!-- 分类微标（搜索结果优先显示类型微标，绝不显示 GATEWAY） -->
       <div
-        v-if="badgeText"
+        v-if="cardTypeBadge"
+        class="absolute top-3 left-3 z-30 inline-flex items-center px-2 py-0.5 rounded-lg text-[10.5px] leading-none tracking-[0.02em] border shadow-sm select-none pointer-events-none"
+        :class="cardTypeBadgeClass"
+      >{{ cardTypeBadge.label }}</div>
+      <div
+        v-else-if="badgeText"
         class="absolute top-3 left-3 z-30 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold leading-none tracking-[0.02em] shadow-sm select-none"
         :style="badgeStyle"
       >
@@ -36,7 +41,7 @@
       <div class="relative z-20 px-3 pb-2.5 pt-2 flex flex-col justify-end pointer-events-none">
         <div class="flex items-center justify-between gap-2">
           <h3
-            class="text-[#FAF8F4] font-semibold text-[0.9375rem] leading-snug truncate tracking-[0.01em] drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)] font-sans transition-colors duration-200 group-hover:text-[#F2DFB4]"
+            class="text-[#FAF8F4] font-semibold text-[0.9375rem] leading-snug truncate tracking-[0.01em] [text-shadow:0_1px_4px_rgba(0,0,0,0.85)] font-sans transition-colors duration-200 group-hover:text-[#F2DFB4]"
             :title="title"
           >
             {{ title }}
@@ -48,7 +53,7 @@
             :style="isInstalled
               ? 'background: #5C7D4C; box-shadow: 0 0 0 2px rgba(255,253,247,0.55);'
               : 'background: #D4B77B; box-shadow: 0 0 0 2px rgba(255,253,247,0.55);'"
-            :title="isInstalled ? t('card.launch') : t('card.inLibrary')"
+            :title="isInstalled ? t('library.statusDeployed') : t('library.statusCollected')"
           ></span>
         </div>
 
@@ -98,6 +103,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import TitanImage from '../../components/TitanImage.vue'
+import { resolveCardTypeBadge } from '../../utils/appTypeBadge'
 import TitanLaunchButton from '../../components/TitanLaunchButton.vue'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { t } from '../../i18n'
@@ -108,6 +114,8 @@ const props = defineProps<{
   tags?: string[]
   image?: string
   type?: string
+  appType?: string | number | null
+  showTypeBadge?: boolean
   isInLibrary?: boolean
   isInstalled?: boolean
   isInstalling?: boolean
@@ -141,12 +149,22 @@ const primaryButtonText = computed(() => {
   return props.isInstalled ? t('card.launch') : t('card.view')
 })
 
+const cardTypeBadge = computed(() => props.showTypeBadge ? resolveCardTypeBadge({ type: props.type, appType: props.appType, title: props.title }) : null)
+const cardTypeBadgeClass = computed(() => {
+  const kind = cardTypeBadge.value?.kind
+  if (kind === 'dlc') return 'font-bold bg-[#f5e3be] text-[#7c4f0a] border-[#d9b266]'
+  if (kind === 'music') return 'font-bold bg-[#f7dceb] text-[#8d245f] border-[#e2a4c7]'
+  if (kind === 'software') return 'font-bold bg-[#dcecf8] text-[#1d5478] border-[#9ec5e2]'
+  if (kind === 'demo') return 'font-bold bg-[#dff0ea] text-[#1e5c4a] border-[#9fd1be]'
+  return 'font-semibold bg-[#fffdf7]/90 text-[#5a4e38] border-[#5a4e38]/18'
+})
+
 const badgeText = computed(() => {
   if (props.type === 'collection') return t('nav.collection')
   const raw = props.tags && props.tags[0] ? props.tags[0] : ''
   if (!raw) return ''
   const upper = raw.toUpperCase()
-  if (upper === 'STEAM' || upper === 'TITAN_PROTOCOL' || upper === 'TITAN PROTOCOL') {
+  if (upper === 'STEAM' || upper === 'TITAN_PROTOCOL' || upper === 'TITAN PROTOCOL' || upper === 'GATEWAY' || upper === 'CANGKU') {
     return ''
   }
   return raw
