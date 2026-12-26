@@ -90,30 +90,13 @@
 - <img src="https://github.com/user-attachments/assets/37af7e75-43df-45e3-bf8c-d76eedd52d81" width="16"/> [软件官网下载](https://tc.modvips.com/)
 - <img src="https://github.com/github.png" width="16"/> [GitHub官方下载](https://github.com/TitanCoreTeam/TitanCore/releases)
 - <img src="https://gitee.com/favicon.ico" width="16"/> [码云官方下载](https://gitee.com/cclive-zhuang/TitanCore/releases)
-- 📥[电信线路 (v2.2.1)](https://tc.gamefun365.com/d/titan/titan/TitanCore%20Setup%202.2.1.zip?sign=WReBl3rrHQrAv5lponTMlnRuuV7VrSKpFZiJjVeVnpg=:0)
-- 📥[移动线路 (v2.2.1)](https://tc.gamefun365.com/d/tc/TitanCore%20Setup%202.2.1.zip?sign=Moy_A9qZdG667ujs1D7ehSj5VM9OcvCGCDvChZ4yBpU=:0)
-- <img src="https://pc.woozooo.com/favicon.ico" width="16"/> [蓝奏云（密码: 94i0）](https://wwbtg.lanzn.com/iysJo4kuh7la)
-- <img src="https://pan.quark.cn/favicon.ico" width="16"/> [夸克网盘](https://pan.quark.cn/s/7e2cd17b13e1)
-
-> **v2.2.1 校验信息**：安装包 `TitanCore Setup 2.2.1.exe`（91.40 MB）· VirusTotal **0/67 零报毒** · SHA-256：`b527d13ff0f9c5fb0c943243ff48f3006f624390a970e62d6c6b8036b814e888`
-
-## 🆕 v2.2.1 更新内容
-
-**性能开销优化到极限！更好的操作交互体验！**
-
-1. 完成请求，增加库管理对收藏数据的筛选和分类
-2. 修复 Windows 系统证书问题导致网络连接失败
-3. 搜索体验优化：支持右键搜索按钮，粘贴 + 搜索一起执行
-4. 升级系统自检的网络连通检测能力
-5. 史诗级性能开销优化：降低了 3 倍内存开销，降低 1.5 倍 CPU 计算开销，降低 50% GPU 动画开销
-6. 优化 4 个主题的视觉效果
-7. 新增 **TweakCove 修改器助手**，作为对 TC 游戏生态的重要补充：轻量、便捷，像安装 MOD 一样使用，内置呼出面板
 
 ## 🌐 TitanCore 玩家社区与 TCDB 游戏数据库
 
 除了桌面客户端外，TitanCore 官方维护了免登录即可在线查阅的 **Steam 游戏数据库与玩家社区**：
 
 - **玩家交流与资源社区**：[TitanCore 玩家社区 (www.modvips.com)](https://www.modvips.com/)（MOD 整合、运行兼容配置、Steam/Epic 喜加一同步与技术互助）
+- **TweakCove 修改器助手**：[TweakCove 官方站点 (www.tweakcove.com)](https://www.tweakcove.com/)（轻量、便捷，像安装 MOD 一样使用，内置游戏内呼出面板，作为 TitanCore 游戏生态的重要补充）
 - **TCDB 全库检索（12W+ 收录）**：[TCDB Steam 游戏数据库](https://www.modvips.com/tcdb)（配置要求、官中支持、全成就与好评统计）
 - **实时史低 & 打折榜**：[Steam 实时史低与每日特惠榜](https://www.modvips.com/tcdb/topic/deals)（每 2 小时同步国区现价与历史最低价对比）
 - **免费领游戏汇总**：[Steam & Epic 每周喜加一追踪](https://www.modvips.com/tcdb/topic/freebies)（Epic 周四免费领 + Steam 限时 -100% 入库）
@@ -129,11 +112,8 @@
 </a>
 
 ## ✨ 核心特性
-<div style="display:flex;gap:4px;">
-<img src="https://github.com/user-attachments/assets/6d797291-77c6-4366-917d-5930b1bc5353" style="width:24%;">
-<img src="https://github.com/user-attachments/assets/004e19b7-109b-452a-8f45-60f33f8bfd9b" style="width:24%;">
-<img src="https://github.com/user-attachments/assets/96ccea82-be7e-4c7e-a295-80e461dc835c" style="width:24%;">
-<img src="https://github.com/user-attachments/assets/891aad6b-bfe8-4d0b-a1ea-4d82cb4fc6cc" style="width:24%;">
+<div align="center">
+  <img src="./docs/images/core-features.png" alt="TitanCore 核心特性：0/67 零报毒、120,000+ Steam 游戏与 DLC 动态更新、7,000+ 创意工坊 MOD 订阅、100% 开源" width="100%" />
 </div>
 
 ## ⚠️ 注意事项（叠甲）

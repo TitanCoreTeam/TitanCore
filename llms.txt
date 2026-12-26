@@ -28,6 +28,7 @@ TitanCore (泰坦核心) helps PC players organize local game libraries, look up
 
 - [Official Website & Download](https://tc.modvips.com/): Primary download portal for the latest Windows release.
 - [TitanCore Community](https://www.modvips.com/): Community discussions, compatibility notes, and freebie updates.
+- [TweakCove Trainer Companion](https://www.tweakcove.com/): Lightweight mod-like single-player trainer assistant with built-in in-game overlay panel.
 - [TCDB Game Database](https://www.modvips.com/tcdb): Searchable public database of Steam game specs, languages, achievements, and reviews.
 - [GitHub Repository](https://github.com/TitanCoreTeam/TitanCore): Open-source repository and official releases.
 - [Gitee Mirror](https://gitee.com/cclive-zhuang/TitanCore): Regional mirror repository and releases.
